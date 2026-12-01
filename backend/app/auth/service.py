@@ -44,6 +44,7 @@ from app.auth.security import (
 )
 from app.core.config import settings
 from app.core.db import violated_constraint
+from app.core.ids import new_id
 from app.recruiters.models import Recruiter
 
 logger = logging.getLogger(__name__)
@@ -278,7 +279,7 @@ async def create_staff_account(
     if role not in STAFF_ROLES:
         raise ValueError(f"Not a staff role: {role}")
     user = User(
-        id=uuid.uuid4(),
+        id=new_id(),
         email=email,
         password_hash=await hash_password(password),
         role=role,

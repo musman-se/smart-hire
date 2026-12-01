@@ -19,6 +19,7 @@ from app.auth.enums import Role
 from app.auth.errors import AccountDeactivatedError, DuplicateEmailError
 from app.auth.models import EMAIL_UNIQUE, Invitation, User
 from app.core.db import violated_constraint
+from app.core.ids import new_id
 from app.recruiters.enums import StaffStatus
 from app.recruiters.errors import (
     CannotDeactivateSelfError,
@@ -123,7 +124,7 @@ async def invite_recruiter(
     """
     await _confirm_acting_admin(session, admin)
     user = User(
-        id=uuid.uuid4(),
+        id=new_id(),
         email=payload.email,
         password_hash=None,
         role=Role.RECRUITER,

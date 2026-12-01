@@ -162,6 +162,10 @@ job requires, and which candidate has, which skill.
 - `skills.id` is an integer identity, not a UUID. It is a lookup table, joined on
   constantly; UUIDs on jobs and candidates exist to stop enumeration of business data,
   and a skill name is not sensitive. `GENERATED ALWAYS` refuses client-supplied ids.
+  The choice pays off more as jobs grow: the vocabulary stays small, but `job_skills`,
+  `job_extracted_skills` and `candidate_skills` hold several rows per job or candidate,
+  and every one of those rows and index entries carries a 4-byte skill id, not a
+  16-byte UUID. UUIDv7 would not help here; it fixes insert order, not size.
 - `skills.name` has a unique constraint *and* a check constraint
   (`name = lower(btrim(name))`). The API normalises names, but the database guarantees
   it — so "Python" can never sit beside "python" as a second row, whoever writes.

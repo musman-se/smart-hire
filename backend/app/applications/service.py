@@ -36,6 +36,7 @@ from app.candidates.models import Candidate
 from app.candidates.service import get_candidate
 from app.core.config import settings
 from app.core.errors import DomainError
+from app.core.ids import new_id
 from app.jobs.enums import JobStatus
 from app.jobs.errors import JobNotFoundError
 from app.jobs.models import Job
@@ -211,7 +212,7 @@ async def _apply(
     # The id is set here rather than left to the INSERT, so the first history entry
     # can reference it in the same transaction.
     application = Application(
-        id=uuid.uuid4(),
+        id=new_id(),
         job_id=job.id,
         candidate_id=candidate.id,
         cover_letter=payload.cover_letter,

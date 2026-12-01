@@ -7,6 +7,8 @@ from sqlalchemy import DDL, DateTime, MetaData, event, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from app.core.ids import new_id
+
 # Every constraint and index gets a predictable name. Without this, Postgres invents
 # names (jobs_pkey, candidates_email_key, applications_job_id_fkey) and a migration that
 # later needs to drop one has to guess what the server called it. Alembic's own docs
@@ -39,12 +41,15 @@ class UUIDPrimaryKeyMixin:
     Sequential ids leak business information — /jobs/1 and /jobs/2 tell a competitor how
     many jobs exist, and let anyone walk the whole table by incrementing. The id is
     generated in Python so the object has one before it reaches the database.
+
+    Version 7, not 4: time-ordered ids keep inserts at the end of the primary-key index
+    on tables headed for millions of rows. See app/core/ids.py.
     """
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         primary_key=True,
-        default=uuid.uuid4,
+        default=new_id,
     )
 
 
