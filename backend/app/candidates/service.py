@@ -15,6 +15,7 @@ from app.candidates.errors import CandidateNotFoundError
 from app.candidates.models import Candidate
 from app.candidates.schemas import CandidateRegistration, CandidateUpdate
 from app.core.db import violated_constraint
+from app.core.ids import new_id
 from app.core.schemas import contains_pattern
 from app.skills.models import Skill
 from app.skills.service import resolve_skills
@@ -82,9 +83,7 @@ async def register_candidate(session: AsyncSession, payload: CandidateRegistrati
     # Hashed before the transaction starts, so no pooled connection waits on the hasher.
     password_hash = await hash_password(payload.password.get_secret_value())
 
-    user = User(
-        id=uuid.uuid4(), email=payload.email, password_hash=password_hash, role=Role.CANDIDATE
-    )
+    user = User(id=new_id(), email=payload.email, password_hash=password_hash, role=Role.CANDIDATE)
     candidate = Candidate(
         id=user.id,
         user=user,  # the relationship is what orders the INSERTs: users first

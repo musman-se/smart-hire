@@ -243,15 +243,25 @@ is the one with a different shape.
 
 ### 4.8 UUID primary keys
 
-**Decision.** UUIDv4, generated in Python.
+**Decision.** UUIDv7, generated in Python (`app/core/ids.py`). Lookup tables such as
+`skills`, whose ids never appear in a URL and point at nothing anyone owns, keep compact
+integer keys instead.
 
 **Why.** Sequential ids leak business information — `/jobs/1` and `/jobs/2` tell a
 competitor how many jobs exist, and let anyone enumerate the table. Generating in Python
 means an object has its id before it reaches the database, which simplifies the code that
 creates related rows.
 
-**Tradeoff.** 16 bytes rather than 4, and random UUIDs fragment index locality. Irrelevant
-at this scale; UUIDv7 is the answer if it ever matters.
+**Why version 7 and not 4.** SmartHire is built for millions of jobs. A random v4 id lands
+anywhere in the primary-key index, so on a large table every insert touches a different
+page, and once the index outgrows memory, reads one from disk first. A v7 id starts with
+a millisecond timestamp, so new ids land at the end of the index, as counting numbers
+do. It still carries 74 random bits, far too many to guess or count through.
+
+**Tradeoff.** 16 bytes rather than 4 for an integer, in every index and foreign key that
+holds the id. And a v7 id reveals when its row was created, which none of these tables
+treats as secret (each has a `created_at`). Rows created before the switch keep their v4
+ids: Postgres's `uuid` type holds both, so no data had to change.
 
 ### 4.9 Migrations as a separate Compose service
 
