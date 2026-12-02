@@ -69,9 +69,9 @@ async def test_filter_by_skill_and_experience(client: AsyncClient) -> None:
     by_skill = await client.get("/candidates", params={"skill": "kafka"})
     by_experience = await client.get("/candidates", params={"min_experience": 5})
 
-    assert by_skill.json()["total"] == 1
+    assert len(by_skill.json()["items"]) == 1
     assert by_skill.json()["items"][0]["full_name"] == "Kafka Person"
-    assert by_experience.json()["total"] == 1
+    assert len(by_experience.json()["items"]) == 1
 
 
 async def test_deleting_your_account_removes_the_profile_and_the_sign_in(

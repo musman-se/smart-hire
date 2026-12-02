@@ -24,9 +24,9 @@ import {
   Tags,
   buttonClassName,
   formatDate,
+  formatNumber,
   formatRelative,
   formatYears,
-  pluralize,
   scoreBand,
   type ScoreBand,
 } from "../components/ui";
@@ -86,6 +86,8 @@ function Profile({ candidate }: { candidate: Candidate }) {
   // A failed read must not pass for "no applications": every figure shows a dash instead.
   const failed = applications.isError;
   const page = applications.data;
+  // One page is loaded and lists are not counted, so "100+" when there are more.
+  const applicationCount = `${formatNumber(items.length)}${page?.next_cursor ? "+" : ""}`;
   const now = useNow();
   const skills = candidate.skills ?? [];
   const firstName = candidate.full_name.split(/\s+/)[0] || candidate.full_name;
@@ -136,7 +138,7 @@ function Profile({ candidate }: { candidate: Candidate }) {
           label="Applications"
           icon="file-text"
           loading={applications.isLoading}
-          value={failed ? "—" : (page?.total ?? 0)}
+          value={failed ? "—" : applicationCount}
           hint={
             failed
               ? "Could not load"
@@ -180,8 +182,8 @@ function Profile({ candidate }: { candidate: Candidate }) {
             icon="file-text"
             description={
               // Worded from the page the server returned, so it always matches what was read.
-              page && page.total > page.items.length
-                ? `The latest ${page.items.length} of ${page.total}, newest first`
+              page?.next_cursor
+                ? `The latest ${page.items.length}, newest first`
                 : "Newest first. Expand one for the cover letter and its history."
             }
           />
@@ -285,7 +287,7 @@ function Profile({ candidate }: { candidate: Candidate }) {
               <dt>Updated</dt>
               <dd title={formatDate(candidate.updated_at)}>{formatRelative(candidate.updated_at)}</dd>
               <dt>Applications</dt>
-              <dd>{failed ? "—" : pluralize(page?.total ?? 0, "application")}</dd>
+              <dd>{failed ? "—" : applicationCount}</dd>
               <dt>Profile ID</dt>
               <dd>
                 <span className="mono truncate text-xs">{candidate.id}</span>

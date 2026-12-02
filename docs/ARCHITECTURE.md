@@ -71,7 +71,7 @@ app/
 │   ├── models.py        Base, naming convention, id and timestamp mixins
 │   ├── errors.py        DomainError bases + the one error envelope
 │   ├── schemas.py       ReadModel, PatchModel, ErrorResponse
-│   ├── pagination.py    Pagination params and Page[T]
+│   ├── pagination.py    Offset Page[T] and keyset CursorPage[T]
 │   └── logging.py       request-id logging
 ├── auth/                models · schemas · service · router · errors · enums
 │                        security (hashing, tokens) · dependencies · cli
@@ -656,6 +656,31 @@ deactivation during that tenth of a second leaves no refresh token behind.
 console — promoting a recruiter to admin is a later feature. No rate limit on the
 public invitation endpoints (see Gaps).
 
+### 4.29 Keyset pagination for the lists that grow without bound
+
+**Decision.** Jobs, applications and candidates are paged by cursor: a page is "the
+rows after this one", named by an opaque `next_cursor` / `previous_cursor` that encodes
+the last row's `(created_at, id)`. These lists return no total. The team and the skill
+vocabulary, which stay small, keep offset pages and a total (`app/core/pagination.py`).
+
+**Why.** SmartHire is built for millions of jobs. To serve "skip 300,000", Postgres
+reads 300,000 rows and throws them away, so each page is slower than the last. A cursor
+lets the existing `(…, created_at)` indexes start right at the row. Measured on a
+million-row copy of the jobs table: page 15,000 took 844 ms with an offset and 0.44 ms
+with a cursor. A cursor also cannot drift: a row added mid-scroll no longer pushes one
+onto the next page twice. The total went for the same reason: a `COUNT` over every
+matching row on every page load is the slowest part of the request at that size.
+Screens that need a number read the count endpoints (`/jobs/status-counts`,
+`/applications/stage-counts`), which are `GROUP BY`s over an index.
+
+**Alternative rejected.** Adding `id` to the `created_at` indexes so the row comparison
+is an exact index condition. It brought the deep page from 0.44 ms to 0.16 ms, which
+did not justify making each of those indexes about twice the size.
+
+**Tradeoff.** The console offers Previous and Next, not numbered pages, and cannot jump
+to page 37. Lists say "Showing 20 jobs", not "of 340". The applications list takes
+`order=oldest`, for the dashboard's longest-waiting check.
+
 ## 5. Gaps
 
 | Gap | Status / where it belongs |
@@ -676,7 +701,7 @@ public invitation endpoints (see Gaps).
 | No events emitted on publish or apply; no analytics | Module 3 — Kafka, consumers, the transactional outbox |
 | Exact-string skill matching | Module 4 — embeddings and semantic search |
 | Logs only; no metrics or traces | Module 3 — OpenTelemetry. The request id is the seam |
-| Offset pagination drifts under concurrent inserts | Keyset pagination when volume demands it |
+| ~~Offset pagination drifts under concurrent inserts~~ | Keyset pagination on jobs, applications and candidates — §4.29 |
 | ~~Unindexed search, redundant indexes~~ | Fixed after review — [DATABASE.md §4](DATABASE.md#4-indexes) |
 | ~~Count-then-insert race on application limits~~ | Fixed after review — row locks |
 | No rate limiting — including sign-in attempts | Before any public exposure; Argon2's cost slows guessing but does not cap it |

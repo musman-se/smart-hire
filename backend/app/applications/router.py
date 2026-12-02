@@ -10,7 +10,7 @@ pipeline and re-runs its processing — and cannot apply or withdraw on anyone's
 """
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import JSONResponse
@@ -33,7 +33,7 @@ from app.auth.models import User
 from app.core.db import SessionDep
 from app.core.errors import ForbiddenError
 from app.core.idempotency import IdempotencyDep, IdempotencyKey
-from app.core.pagination import Page, PaginationDep
+from app.core.pagination import CursorPage, CursorPaginationDep
 from app.core.schemas import ErrorResponse
 from app.jobs.service import get_job
 from app.notifications import service as notification_service
@@ -113,58 +113,58 @@ async def apply_to_job(
 
 @job_applications_router.get(
     "/{job_id}/applications",
-    response_model=Page[ApplicationRead],
+    response_model=CursorPage[ApplicationRead],
     summary="List applications for a job",
     dependencies=recruiter_only,
 )
 async def list_job_applications(
     session: SessionDep,
-    pagination: PaginationDep,
+    pagination: CursorPaginationDep,
     job_id: uuid.UUID,
     stage: Annotated[ApplicationStage | None, Query()] = None,
-) -> Page[ApplicationRead]:
+) -> CursorPage[ApplicationRead]:
     # 404 for a job that does not exist, as every other /jobs/{job_id} route answers —
     # not an empty page that looks like a job nobody applied to.
     await get_job(session, job_id)
-    applications, total = await application_service.list_applications(
-        session,
-        limit=pagination.limit,
-        offset=pagination.offset,
-        job_id=job_id,
-        stage=stage,
+    window = await application_service.list_applications(
+        session, pagination, job_id=job_id, stage=stage
     )
-    return Page[ApplicationRead].of(applications, total, pagination)
+    return CursorPage[ApplicationRead].of(window.rows, window, pagination)
 
 
 @router.get(
     "",
-    response_model=Page[ApplicationRead],
+    response_model=CursorPage[ApplicationRead],
     summary="List applications",
-    description="A candidate always gets their own; `candidate_id` may only name themselves.",
+    description=(
+        "A candidate always gets their own; `candidate_id` may only name themselves. "
+        "Newest first, or `order=oldest` for the longest-waiting first."
+    ),
 )
 async def list_applications(
     session: SessionDep,
     user: CurrentUserDep,
-    pagination: PaginationDep,
+    pagination: CursorPaginationDep,
     job_id: Annotated[uuid.UUID | None, Query()] = None,
     candidate_id: Annotated[uuid.UUID | None, Query()] = None,
     stage: Annotated[ApplicationStage | None, Query()] = None,
-) -> Page[ApplicationRead]:
+    order: Annotated[Literal["newest", "oldest"], Query()] = "newest",
+) -> CursorPage[ApplicationRead]:
     if user.role is Role.CANDIDATE:
         if candidate_id not in (None, user.id):
             raise ForbiddenError("A candidate can list only their own applications.")
         candidate_id = user.id
 
-    applications, total = await application_service.list_applications(
+    window = await application_service.list_applications(
         session,
-        limit=pagination.limit,
-        offset=pagination.offset,
+        pagination,
         job_id=job_id,
         candidate_id=candidate_id,
         stage=stage,
+        newest_first=order == "newest",
     )
-    items = [_as_seen_by(user, application) for application in applications]
-    return Page[ApplicationRead].of(items, total, pagination)
+    items = [_as_seen_by(user, application) for application in window.rows]
+    return CursorPage[ApplicationRead].of(items, window, pagination)
 
 
 @router.get(

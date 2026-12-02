@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { applicationsApi } from "../../api/resources";
-import type { Application, ApplicationStage, Page } from "../../api/types";
+import type { Application, ApplicationStage, CursorPage } from "../../api/types";
 import { keys } from "../../hooks/queries";
 import { ToastProvider } from "../ui";
 import { stageChangeAnchor, useStageChange } from "./useStageChange";
@@ -30,7 +30,7 @@ const COLUMNS: ApplicationStage[] = ["applied", "screening"];
 /** Two columns of cards, each card a "Move to…" button marked as the move's anchor. A
  * card that changes column is a new element, as on the real board. */
 function Board() {
-  const { data } = useQuery<Page<Application>>({
+  const { data } = useQuery<CursorPage<Application>>({
     queryKey: keys.jobApplications("j1"),
     queryFn: () => new Promise(() => {}),
     staleTime: Infinity,
@@ -61,11 +61,11 @@ function Board() {
 
 function renderBoard() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData<Page<Application>>(keys.jobApplications("j1"), {
+  client.setQueryData<CursorPage<Application>>(keys.jobApplications("j1"), {
     items: [application],
-    total: 1,
     limit: 100,
-    offset: 0,
+    next_cursor: null,
+    previous_cursor: null,
   });
   render(
     <QueryClientProvider client={client}>

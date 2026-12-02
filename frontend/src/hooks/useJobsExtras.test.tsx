@@ -27,7 +27,7 @@ describe("useLiveJobs", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     totals = { draft: 3, processing: 1, published: 16 };
     api.jobsList.mockImplementation((filters: JobFilters) =>
-      Promise.resolve({ items: [], total: 0, limit: filters.limit ?? 10, offset: 0 }),
+      Promise.resolve({ items: [], limit: filters.limit ?? 10, next_cursor: null, previous_cursor: null }),
     );
     api.statusCounts.mockImplementation(() =>
       Promise.resolve({ draft: 0, processing: 0, published: 0, publish_failed: 0, closed: 0, ...totals }),

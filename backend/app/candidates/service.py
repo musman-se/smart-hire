@@ -16,6 +16,7 @@ from app.candidates.models import Candidate
 from app.candidates.schemas import CandidateRegistration, CandidateUpdate
 from app.core.db import violated_constraint
 from app.core.ids import new_id
+from app.core.pagination import CursorPagination, Window, keyset_page
 from app.core.schemas import contains_pattern
 from app.skills.models import Skill
 from app.skills.service import resolve_skills
@@ -44,14 +45,14 @@ async def get_candidate(
 
 async def list_candidates(
     session: AsyncSession,
+    pagination: CursorPagination,
     *,
-    limit: int,
-    offset: int,
     skill: str | None = None,
     search: str | None = None,
     min_experience: int | None = None,
     ids: list[uuid.UUID] | None = None,
-) -> tuple[list[Candidate], int]:
+) -> Window[Candidate]:
+    """One page of candidates, newest first. Keyset-paginated: see app/core/pagination.py."""
     filters = []
     if ids:
         filters.append(Candidate.id.in_(ids))
@@ -62,16 +63,13 @@ async def list_candidates(
     if min_experience is not None:
         filters.append(Candidate.years_experience >= min_experience)
 
-    total = await session.scalar(select(func.count()).select_from(Candidate).where(*filters)) or 0
-
-    rows = await session.scalars(
-        select(Candidate)
-        .where(*filters)
-        .order_by(Candidate.created_at.desc(), Candidate.id.desc())
-        .limit(limit)
-        .offset(offset)
+    return await keyset_page(
+        session,
+        select(Candidate).where(*filters),
+        pagination,
+        created_at=Candidate.created_at,
+        row_id=Candidate.id,
     )
-    return list(rows), total
 
 
 async def register_candidate(session: AsyncSession, payload: CandidateRegistration) -> Candidate:

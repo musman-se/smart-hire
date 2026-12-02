@@ -501,6 +501,16 @@ export function useStageCounts({
   );
 }
 
+/**
+ * Every application one job has received, whatever its stage: the sum of its per-stage
+ * counts. Lists of applications carry no total (see CursorPage), and this stays one
+ * indexed GROUP BY however many a job has. `undefined` until it arrives. Recruiters only.
+ */
+export function useJobApplicationTotal(jobId: string, { enabled = true }: { enabled?: boolean } = {}) {
+  const { counts, total } = useStageCounts({ jobId, enabled });
+  return counts.applied === undefined ? undefined : total;
+}
+
 /** A recruiter's view of one candidate's applications. Candidates read their own
  * through useMyApplications, so all their screens share one cache entry. */
 export function useCandidateApplications(candidateId: string) {

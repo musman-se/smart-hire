@@ -11,7 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { candidatesApi, jobsApi } from "../api/resources";
-import type { Candidate, Job, Page } from "../api/types";
+import type { Candidate, CursorPage, Job } from "../api/types";
 import { useUser } from "../auth/AuthProvider";
 import { isStaff } from "../auth/roles";
 import { keys } from "./queries";
@@ -29,7 +29,8 @@ export interface SearchSection<T> {
   /** False when this section does not apply: query too short, or not this role's. */
   enabled: boolean;
   items: T[];
-  total: number;
+  /** More match than were returned. No count: the lists do not count their rows. */
+  more: boolean;
   /** Waiting on the debounce or the request; earlier results stay visible meanwhile. */
   loading: boolean;
   error: unknown;
@@ -43,7 +44,7 @@ export interface GlobalSearch {
 }
 
 interface QueryState<T> {
-  data: Page<T> | undefined;
+  data: CursorPage<T> | undefined;
   isFetching: boolean;
   error: unknown;
 }
@@ -58,7 +59,7 @@ function useSection<T>(
     () => ({
       enabled,
       items: enabled ? (data?.items ?? []) : [],
-      total: enabled ? (data?.total ?? 0) : 0,
+      more: enabled && Boolean(data?.next_cursor),
       loading: enabled && (settling || isFetching),
       error: enabled ? error : null,
     }),

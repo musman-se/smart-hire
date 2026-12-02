@@ -26,7 +26,7 @@ import {
   Kbd,
   Notice,
   PageHeader,
-  Pagination,
+  CursorPagination,
   ScoreRing,
   SearchInput,
   Select,
@@ -52,7 +52,7 @@ import {
   useProcessApplications,
   useStageCounts,
 } from "../../hooks/queries";
-import { useClampOffset } from "../../hooks/useClampOffset";
+import { afterPosition, beforePosition, cursorOf, pageParam, useCanonicalPage } from "../../hooks/useCursorPage";
 import { useDocumentTitle } from "../../hooks/useDocumentTitle";
 import { useHotkeys } from "../../hooks/useHotkeys";
 import { useNow } from "../../hooks/useNow";
@@ -69,7 +69,7 @@ const QUEUE = {
   stage: urlParam.oneOf(TAB_VALUES, "applied"),
   // A job picked from a list, not typed: Back undoes it like a tab change.
   job: urlParam.string("", { history: "push" }),
-  offset: urlParam.number(0, { min: 0 }),
+  page: pageParam(),
   limit: urlParam.number(PAGE_SIZES[0], { min: 1, max: 100 }),
 };
 
@@ -88,7 +88,7 @@ export function ApplicationsPage() {
   const now = useNow();
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const [filters, setFilters] = useUrlState(QUEUE, { resetOnChange: "offset" });
+  const [filters, setFilters] = useUrlState(QUEUE, { resetOnChange: "page" });
   const [drawer, setDrawer] = useUrlState(DRAWER);
   // Search narrows the loaded page only, so it lives here rather than in the URL: a
   // shared link would otherwise promise a server-side search that does not exist.
@@ -102,12 +102,10 @@ export function ApplicationsPage() {
     stage,
     job_id: jobId,
     limit: filters.limit,
-    offset: filters.offset,
+    ...cursorOf(filters.page),
   });
   const rows = queue.data?.items;
-  useClampOffset(queue.data, filters.offset, filters.limit, (offset) =>
-    setFilters({ offset }, { history: "replace" }),
-  );
+  useCanonicalPage(queue, filters.page, (page) => setFilters({ page }, { history: "replace" }));
 
   // The open application as the queue has it. Once a move takes it out of this tab it
   // is read on its own, from the same cache entry the drawer reads.
@@ -389,7 +387,7 @@ export function ApplicationsPage() {
           </span>
         </div>
 
-        {recentJobs.data && recentJobs.data.total > RECENT_JOBS_LIMIT && (
+        {recentJobs.data?.next_cursor && (
           <p className="queue-note subtle text-xs">
             The job filter lists the latest {RECENT_JOBS_LIMIT} jobs. Open older ones from Jobs.
           </p>
@@ -428,13 +426,15 @@ export function ApplicationsPage() {
             }
           />
 
-          {queue.data && queue.data.total > 0 && (
+          {queue.data && queue.data.items.length > 0 && (
             <div className="queue-footer">
-              <Pagination
-                total={queue.data.total}
+              <CursorPagination
+                count={queue.data.items.length}
+                nextCursor={queue.data.next_cursor}
+                previousCursor={queue.data.previous_cursor}
+                onNext={(cursor) => setFilters({ page: afterPosition(cursor) })}
+                onPrevious={(cursor) => setFilters({ page: beforePosition(cursor) })}
                 limit={filters.limit}
-                offset={filters.offset}
-                onChange={(offset) => setFilters({ offset })}
                 pageSizeOptions={PAGE_SIZES}
                 onLimitChange={(limit) => setFilters({ limit })}
                 noun="applications"

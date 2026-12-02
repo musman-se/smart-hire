@@ -59,8 +59,8 @@ vi.mock("../../auth/AuthProvider", () => ({
 
 const DAY = 24 * 60 * 60 * 1000;
 
-function page<T>(items: T[], total = items.length) {
-  return Promise.resolve({ items, total, limit: 100, offset: 0 });
+function page<T>(items: T[]) {
+  return Promise.resolve({ items, limit: 100, next_cursor: null, previous_cursor: null });
 }
 
 const failedJob = {
@@ -152,7 +152,7 @@ describe("DashboardPage", () => {
     api.jobsList.mockImplementation((filters: JobFilters) => {
       if (filters.status === "publish_failed") return page([failedJob]);
       if (filters.status === "published") return page([openJob]);
-      return page([], 0);
+      return page([]);
     });
     api.statusCounts.mockResolvedValue({ ...NO_JOBS, publish_failed: 1, published: 1 });
     api.stageCounts.mockResolvedValue({ ...NO_APPLICATIONS, applied: 1 });
@@ -160,9 +160,9 @@ describe("DashboardPage", () => {
     api.jobsGet.mockImplementation((id: string) => Promise.resolve(id === "job-a" ? openJob : failedJob));
     api.candidatesList.mockResolvedValue({
       items: [{ id: "cand-1", full_name: "Omar Farooq" } as Candidate],
-      total: 1,
       limit: 100,
-      offset: 0,
+      next_cursor: null,
+      previous_cursor: null,
     });
     api.jobsPublish.mockResolvedValue({ ...failedJob, status: "processing" });
 

@@ -31,6 +31,11 @@ export const RECENT_LIMIT = 100;
 /** Capped jobs checked for capacity — all in one count request, which takes up to 100. */
 const CAPACITY_CHECK_LIMIT = 50;
 const RECENT_FILTERS: ApplicationFilters = { limit: RECENT_LIMIT };
+const OLDEST_APPLIED_FILTERS: ApplicationFilters = {
+  stage: "applied",
+  order: "oldest",
+  limit: RECENT_LIMIT,
+};
 
 /** Applications each job has received in total — what its max_applications cap is
  * measured against on the server — in one request for every job. */
@@ -90,15 +95,12 @@ export function useDashboardData() {
   );
   const intake = useJobIntake(cappedJobs);
 
-  // The list is newest-first, so the oldest waiting applications are its last page.
+  // The longest-waiting applications: the applied queue read oldest first.
   const appliedTotal = stageCounts.counts.applied ?? 0;
-  const oldestApplied = useApplications(
-    { stage: "applied", limit: RECENT_LIMIT, offset: Math.max(0, appliedTotal - RECENT_LIMIT) },
-    { enabled: appliedTotal > 0 },
-  );
+  const oldestApplied = useApplications(OLDEST_APPLIED_FILTERS, { enabled: appliedTotal > 0 });
 
   const applications = useMemo(() => recent.data?.items ?? [], [recent.data]);
-  const truncated = (recent.data?.total ?? 0) > applications.length;
+  const truncated = Boolean(recent.data?.next_cursor);
 
   const funnel = useMemo(() => buildFunnel(stageCounts.counts), [stageCounts.counts]);
   const trend = useMemo(
@@ -138,7 +140,9 @@ export function useDashboardData() {
     funnel,
     recent: {
       applications,
-      total: recent.data?.total,
+      // The recent list is unfiltered, so every application counts: the stage counts'
+      // sum. Undefined until they arrive (or if they fail), never a made-up 0.
+      total: stageCounts.counts.applied === undefined ? undefined : stageCounts.total,
       truncated,
       isLoading: recent.isLoading,
       error: recent.error,

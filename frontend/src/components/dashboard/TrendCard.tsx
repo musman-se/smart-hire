@@ -108,8 +108,8 @@ export function TrendCard({ data }: { data: DashboardData }) {
           {hasGaps && (
             <p className="dashboard-footnote dashboard-legend">
               <span className="dashboard-legend-hatch" aria-hidden="true" />
-              Hatched days may be missing applications: only the latest 100 of{" "}
-              {formatNumber(recent.total ?? 0)} are loaded.
+              Hatched days may be missing applications: only the latest 100
+              {recent.total !== undefined && ` of ${formatNumber(recent.total)}`} are loaded.
             </p>
           )}
         </>

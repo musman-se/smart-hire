@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { JOB_STATUSES, type Job, type JobStatus } from "../../api/types";
 import { useJobStatusCounts, useSuggestSkills } from "../../hooks/queries";
-import { useClampOffset } from "../../hooks/useClampOffset";
+import { afterPosition, beforePosition, cursorOf, pageParam, useCanonicalPage } from "../../hooks/useCursorPage";
 import { useDocumentTitle } from "../../hooks/useDocumentTitle";
 import { useHotkeys } from "../../hooks/useHotkeys";
 import { useLiveJobs } from "../../hooks/useJobsExtras";
@@ -18,7 +18,7 @@ import {
   ErrorNotice,
   Kbd,
   PageHeader,
-  Pagination,
+  CursorPagination,
   SearchInput,
   StatusPill,
   Tabs,
@@ -37,7 +37,7 @@ const FILTERS = {
   status: urlParam.oneOf(JOB_STATUSES),
   search: urlParam.string(),
   skill: urlParam.string(),
-  offset: urlParam.number(0, { min: 0 }),
+  page: pageParam(),
 };
 
 /**
@@ -146,7 +146,7 @@ export function RecruiterJobsView() {
   const searchRef = useRef<HTMLInputElement>(null);
   const suggestSkills = useSuggestSkills();
 
-  const [filters, setFilters] = useUrlState(FILTERS, { resetOnChange: "offset" });
+  const [filters, setFilters] = useUrlState(FILTERS, { resetOnChange: "page" });
   const [search, setSearch] = useDebouncedUrlText(filters.search, (value) => setFilters({ search: value }));
   const [storedPageSize, setPageSize] = useLocalStorage<number>("smarthire.jobs.pageSize", DEFAULT_PAGE_SIZE);
   const pageSize = (PAGE_SIZES as readonly number[]).includes(storedPageSize)
@@ -154,17 +154,16 @@ export function RecruiterJobsView() {
     : DEFAULT_PAGE_SIZE;
 
   const counts = useJobStatusCounts();
-  const { data, error, isLoading, isPlaceholderData, refetch } = useLiveJobs({
+  const jobs = useLiveJobs({
     status: filters.status,
     search: filters.search,
     skill: filters.skill,
     limit: pageSize,
-    offset: filters.offset,
+    ...cursorOf(filters.page),
   });
+  const { data, error, isLoading, isPlaceholderData, refetch } = jobs;
 
-  useClampOffset(data, filters.offset, pageSize, (offset) =>
-    setFilters({ offset }, { history: "replace" }),
-  );
+  useCanonicalPage(jobs, filters.page, (page) => setFilters({ page }, { history: "replace" }));
 
   // "n" for a new job is global (GlobalShortcuts), so only search is bound here.
   useHotkeys([{ combo: "/", handler: () => searchRef.current?.focus() }]);
@@ -232,7 +231,7 @@ export function RecruiterJobsView() {
               </Button>
             )}
             <span className="spacer" />
-            {data && data.total > 1 && (
+            {data && (data.items.length > 1 || data.next_cursor || data.previous_cursor) && (
               <span className="jobs-toolbar-note subtle">Column sorting applies to this page</span>
             )}
           </div>
@@ -285,15 +284,20 @@ export function RecruiterJobsView() {
           }
         />
 
-        {data && data.total > 0 && (
+        {data && data.items.length > 0 && (
           <div className="jobs-panel-footer">
-            <Pagination
-              total={data.total}
+            <CursorPagination
+              count={data.items.length}
+              nextCursor={data.next_cursor}
+              previousCursor={data.previous_cursor}
+              onNext={(cursor) => setFilters({ page: afterPosition(cursor) })}
+              onPrevious={(cursor) => setFilters({ page: beforePosition(cursor) })}
               limit={pageSize}
-              offset={filters.offset}
-              onChange={(offset) => setFilters({ offset })}
               pageSizeOptions={PAGE_SIZES}
-              onLimitChange={setPageSize}
+              onLimitChange={(size) => {
+                setPageSize(size);
+                setFilters({ page: "" });
+              }}
               noun="jobs"
             />
           </div>

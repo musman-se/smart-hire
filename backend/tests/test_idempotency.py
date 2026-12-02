@@ -34,7 +34,7 @@ async def test_a_retried_application_gets_the_original_201(client: AsyncClient) 
     assert retry.json() == first.json()
     assert retry.headers["Idempotent-Replayed"] == "true"
     listed = await client.get(f"/jobs/{job['id']}/applications")
-    assert listed.json()["total"] == 1
+    assert len(listed.json()["items"]) == 1
 
 
 async def test_without_a_key_the_retry_is_refused_as_a_duplicate(client: AsyncClient) -> None:
@@ -57,7 +57,7 @@ async def test_a_retried_job_creation_creates_one_job(client: AsyncClient) -> No
     responses = [await client.post("/jobs", json=body, headers=headers) for _ in range(3)]
 
     assert {r.json()["id"] for r in responses} == {responses[0].json()["id"]}
-    assert (await client.get("/jobs", params={"search": "Idempotent"})).json()["total"] == 1
+    assert len((await client.get("/jobs", params={"search": "Idempotent"})).json()["items"]) == 1
 
 
 async def test_reusing_a_key_for_a_different_body_is_refused(client: AsyncClient) -> None:
@@ -105,7 +105,7 @@ async def test_concurrent_requests_with_one_key_run_the_action_once(client: Asyn
     # arrived while it was running (409 idempotency_in_progress) — never a duplicate.
     codes = {r.json().get("error", {}).get("code") for r in responses if r.status_code == 409}
     assert codes <= {"idempotency_in_progress"}
-    assert (await client.get(f"/jobs/{job['id']}/applications")).json()["total"] == 1
+    assert len((await client.get(f"/jobs/{job['id']}/applications")).json()["items"]) == 1
 
 
 async def test_one_key_sent_by_two_users_is_two_actions(client: AsyncClient) -> None:
@@ -125,7 +125,7 @@ async def test_one_key_sent_by_two_users_is_two_actions(client: AsyncClient) -> 
     assert mine.status_code == theirs.status_code == 201
     assert "Idempotent-Replayed" not in theirs.headers
     assert theirs.json()["candidate_id"] == second["id"]
-    assert (await client.get(f"/jobs/{job['id']}/applications")).json()["total"] == 2
+    assert len((await client.get(f"/jobs/{job['id']}/applications")).json()["items"]) == 2
 
 
 async def test_redis_down_fails_open(client: AsyncClient) -> None:

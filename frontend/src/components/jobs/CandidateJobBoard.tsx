@@ -5,6 +5,7 @@ import { useUser } from "../../auth/AuthProvider";
 import { useCandidate, useJobs, useSuggestSkills } from "../../hooks/queries";
 import { useMyApplications } from "../../hooks/useCandidateExtras";
 import { useDocumentTitle } from "../../hooks/useDocumentTitle";
+import { afterPosition, beforePosition, cursorOf, pageParam, useCanonicalPage } from "../../hooks/useCursorPage";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { urlParam, useUrlState } from "../../hooks/useUrlState";
 import {
@@ -16,7 +17,7 @@ import {
   Input,
   Notice,
   PageHeader,
-  Pagination,
+  CursorPagination,
   ProgressBar,
   SearchInput,
   SegmentedControl,
@@ -49,7 +50,7 @@ const BOARD_FILTERS = {
   eligibleOnly: urlParam.boolean(),
   hideApplied: urlParam.boolean(),
   sort: urlParam.oneOf(BOARD_SORTS, "newest"),
-  offset: urlParam.number(0, { min: 0 }),
+  page: pageParam(),
 };
 
 /** The API's largest page. Type, location and fit are filtered in the browser, so the
@@ -75,7 +76,7 @@ const skillName = (skill: string) => skill.trim().toLowerCase();
 export function CandidateJobBoard() {
   useDocumentTitle("Find jobs");
   const user = useUser();
-  const [filters, setFilters] = useUrlState(BOARD_FILTERS, { resetOnChange: "offset" });
+  const [filters, setFilters] = useUrlState(BOARD_FILTERS, { resetOnChange: "page" });
   const [search, setSearch] = useDebouncedUrlText(filters.search, (value) => setFilters({ search: value }));
   const [location, setLocation] = useDebouncedUrlText(filters.location, (value) =>
     setFilters({ location: value }),
@@ -87,8 +88,9 @@ export function CandidateJobBoard() {
     search: filters.search,
     skill: filters.skill,
     limit: BOARD_PAGE_SIZE,
-    offset: filters.offset,
+    ...cursorOf(filters.page),
   });
+  useCanonicalPage(jobs, filters.page, (page) => setFilters({ page }, { history: "replace" }));
   const profile = useCandidate(user.id);
   const applications = useMyApplications();
 
@@ -105,8 +107,10 @@ export function CandidateJobBoard() {
   const clearFilters = () =>
     setFilters({ search: "", skill: "", type: "", location: "", eligibleOnly: false, hideApplied: false });
 
-  const total = jobs.data?.total ?? 0;
   const loaded = jobs.data?.items.length ?? 0;
+  // More than one page of openings: the board no longer shows them all at once.
+  const paged = Boolean(jobs.data?.next_cursor || jobs.data?.previous_cursor);
+  const where = paged ? " on this page" : "";
   const profileHasSkills = (profile.data?.skills?.length ?? 0) > 0;
   const active = applications.data ? countActive(applications.data.items) : undefined;
   const atCap = active !== undefined && active >= MAX_ACTIVE_APPLICATIONS;
@@ -211,15 +215,14 @@ export function CandidateJobBoard() {
 
       {jobs.data && (
         <p className="jobs-results-line" aria-live="polite">
-          {filtered && entries.length !== total
-            ? `${formatNumber(entries.length)} of ${pluralize(total, "open role")} match`
-            : `${pluralize(total, "open role")}`}
+          {filtered && entries.length !== loaded
+            ? `${formatNumber(entries.length)} of ${pluralize(loaded, "open role")}${where} match`
+            : `${pluralize(loaded, "open role")}${where}`}
           {filters.sort === "match" && profile.data && " · best match first"}
-          {total > loaded && (
+          {paged && (
             <span className="subtle">
               {" "}
-              · Type, location and fit filters and sorting apply to the {formatNumber(loaded)} roles on
-              this page
+              · Type, location and fit filters and sorting apply to the roles on this page
             </span>
           )}
         </p>
@@ -270,12 +273,13 @@ export function CandidateJobBoard() {
         </div>
       )}
 
-      {jobs.data && total > BOARD_PAGE_SIZE && (
-        <Pagination
-          total={total}
-          limit={BOARD_PAGE_SIZE}
-          offset={filters.offset}
-          onChange={(offset) => setFilters({ offset })}
+      {jobs.data && paged && (
+        <CursorPagination
+          count={loaded}
+          nextCursor={jobs.data.next_cursor}
+          previousCursor={jobs.data.previous_cursor}
+          onNext={(cursor) => setFilters({ page: afterPosition(cursor) })}
+          onPrevious={(cursor) => setFilters({ page: beforePosition(cursor) })}
           noun="roles"
         />
       )}

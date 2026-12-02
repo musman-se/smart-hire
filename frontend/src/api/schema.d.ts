@@ -239,7 +239,7 @@ export interface paths {
         };
         /**
          * Get one job
-         * @description A candidate may read a published job, and any job they applied to, whatever has happened to it since — so their applications keep pointing somewhere.
+         * @description A candidate may read a published job, and a closed one they applied to — so their applications keep pointing somewhere.
          */
         get: operations["get_job_jobs__job_id__get"];
         put?: never;
@@ -297,7 +297,7 @@ export interface paths {
         put?: never;
         /**
          * Publish a job
-         * @description Starts the publishing workflow and returns at once with the job in `processing`. It becomes `published` when skills and content have been extracted, or `publish_failed` with a reason. Follow progress at `/jobs/{job_id}/publication`.
+         * @description Starts the publishing workflow and returns at once with the job in `processing`. It becomes `published` when skills and content have been extracted, or `publish_failed` with a reason. Follow progress at `/jobs/{job_id}/publication`. On a job that is already published it re-runs the analysis; the job stays published.
          */
         post: operations["publish_job_jobs__job_id__publish_post"];
         delete?: never;
@@ -409,7 +409,7 @@ export interface paths {
         };
         /**
          * List applications
-         * @description A candidate always gets their own; `candidate_id` may only name themselves.
+         * @description A candidate always gets their own; `candidate_id` may only name themselves. Newest first, or `order=oldest` for the longest-waiting first.
          */
         get: operations["list_applications_applications_get"];
         put?: never;
@@ -835,6 +835,57 @@ export interface components {
             /** Resume Url */
             resume_url?: string | null;
         };
+        /** CursorPage[ApplicationRead] */
+        CursorPage_ApplicationRead_: {
+            /** Items */
+            items: components["schemas"]["ApplicationRead"][];
+            /** Limit */
+            limit: number;
+            /**
+             * Next Cursor
+             * @description Pass as `after` for the next page
+             */
+            next_cursor: string | null;
+            /**
+             * Previous Cursor
+             * @description Pass as `before` for the previous page
+             */
+            previous_cursor: string | null;
+        };
+        /** CursorPage[CandidateRead] */
+        CursorPage_CandidateRead_: {
+            /** Items */
+            items: components["schemas"]["CandidateRead"][];
+            /** Limit */
+            limit: number;
+            /**
+             * Next Cursor
+             * @description Pass as `after` for the next page
+             */
+            next_cursor: string | null;
+            /**
+             * Previous Cursor
+             * @description Pass as `before` for the previous page
+             */
+            previous_cursor: string | null;
+        };
+        /** CursorPage[JobRead] */
+        CursorPage_JobRead_: {
+            /** Items */
+            items: components["schemas"]["JobRead"][];
+            /** Limit */
+            limit: number;
+            /**
+             * Next Cursor
+             * @description Pass as `after` for the next page
+             */
+            next_cursor: string | null;
+            /**
+             * Previous Cursor
+             * @description Pass as `before` for the previous page
+             */
+            previous_cursor: string | null;
+        };
         /**
          * EmploymentType
          * @enum {string}
@@ -1109,48 +1160,6 @@ export interface components {
              * Format: date-time
              */
             sent_at: string;
-        };
-        /** Page[ApplicationRead] */
-        Page_ApplicationRead_: {
-            /** Items */
-            items: components["schemas"]["ApplicationRead"][];
-            /**
-             * Total
-             * @description Total rows matching the filter, ignoring pagination
-             */
-            total: number;
-            /** Limit */
-            limit: number;
-            /** Offset */
-            offset: number;
-        };
-        /** Page[CandidateRead] */
-        Page_CandidateRead_: {
-            /** Items */
-            items: components["schemas"]["CandidateRead"][];
-            /**
-             * Total
-             * @description Total rows matching the filter, ignoring pagination
-             */
-            total: number;
-            /** Limit */
-            limit: number;
-            /** Offset */
-            offset: number;
-        };
-        /** Page[JobRead] */
-        Page_JobRead_: {
-            /** Items */
-            items: components["schemas"]["JobRead"][];
-            /**
-             * Total
-             * @description Total rows matching the filter, ignoring pagination
-             */
-            total: number;
-            /** Limit */
-            limit: number;
-            /** Offset */
-            offset: number;
         };
         /** Page[SkillRead] */
         Page_SkillRead_: {
@@ -2378,8 +2387,10 @@ export interface operations {
                 search?: string | null;
                 /** @description Rows per page */
                 limit?: number;
-                /** @description Rows to skip */
-                offset?: number;
+                /** @description `next_cursor` from the previous page */
+                after?: string | null;
+                /** @description `previous_cursor` from the next page */
+                before?: string | null;
             };
             header?: never;
             path?: never;
@@ -2393,7 +2404,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_JobRead_"];
+                    "application/json": components["schemas"]["CursorPage_JobRead_"];
                 };
             };
             /** @description Bad Request */
@@ -3218,7 +3229,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The workflow engine is unreachable; nothing was changed */
+            /** @description `workflow_unavailable`: the workflow engine is unreachable, nothing was changed. `workflow_start_unknown`: it did not answer in time — the run may have started, so the job stays `processing`; publish again if it is still stuck. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3423,8 +3434,10 @@ export interface operations {
                 stage?: components["schemas"]["ApplicationStage"] | null;
                 /** @description Rows per page */
                 limit?: number;
-                /** @description Rows to skip */
-                offset?: number;
+                /** @description `next_cursor` from the previous page */
+                after?: string | null;
+                /** @description `previous_cursor` from the next page */
+                before?: string | null;
             };
             header?: never;
             path: {
@@ -3440,7 +3453,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_ApplicationRead_"];
+                    "application/json": components["schemas"]["CursorPage_ApplicationRead_"];
                 };
             };
             /** @description Bad Request */
@@ -3630,8 +3643,10 @@ export interface operations {
                 ids?: string[] | null;
                 /** @description Rows per page */
                 limit?: number;
-                /** @description Rows to skip */
-                offset?: number;
+                /** @description `next_cursor` from the previous page */
+                after?: string | null;
+                /** @description `previous_cursor` from the next page */
+                before?: string | null;
             };
             header?: never;
             path?: never;
@@ -3645,7 +3660,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_CandidateRead_"];
+                    "application/json": components["schemas"]["CursorPage_CandidateRead_"];
                 };
             };
             /** @description Bad Request */
@@ -4012,10 +4027,13 @@ export interface operations {
                 job_id?: string | null;
                 candidate_id?: string | null;
                 stage?: components["schemas"]["ApplicationStage"] | null;
+                order?: "newest" | "oldest";
                 /** @description Rows per page */
                 limit?: number;
-                /** @description Rows to skip */
-                offset?: number;
+                /** @description `next_cursor` from the previous page */
+                after?: string | null;
+                /** @description `previous_cursor` from the next page */
+                before?: string | null;
             };
             header?: never;
             path?: never;
@@ -4029,7 +4047,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_ApplicationRead_"];
+                    "application/json": components["schemas"]["CursorPage_ApplicationRead_"];
                 };
             };
             /** @description Bad Request */

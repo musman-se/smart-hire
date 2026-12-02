@@ -117,21 +117,20 @@ async def test_list_filters_by_status_and_skill(client: AsyncClient) -> None:
     published = await client.get("/jobs", params={"status": "published"})
     by_skill = await client.get("/jobs", params={"skill": "go"})
 
-    assert published.json()["total"] == 1
-    assert published.json()["items"][0]["title"] == "Published Python Role"
-    assert by_skill.json()["total"] == 1
-    assert by_skill.json()["items"][0]["title"] == "Draft Go Role"
+    assert [job["title"] for job in published.json()["items"]] == ["Published Python Role"]
+    assert [job["title"] for job in by_skill.json()["items"]] == ["Draft Go Role"]
 
 
-async def test_pagination_reports_total_beyond_the_page(client: AsyncClient) -> None:
+async def test_a_full_page_says_there_is_another(client: AsyncClient) -> None:
     for index in range(3):
         await make_job(client, title=f"Role number {index}")
 
-    response = await client.get("/jobs", params={"limit": 2, "offset": 0})
+    body = (await client.get("/jobs", params={"limit": 2})).json()
 
-    body = response.json()
     assert len(body["items"]) == 2
-    assert body["total"] == 3  # total describes the filter, not the page
+    assert body["next_cursor"] is not None
+    assert body["previous_cursor"] is None  # the first page
+    assert "total" not in body  # a count over millions of rows is what keyset avoids
 
 
 async def test_limit_above_the_ceiling_is_rejected(client: AsyncClient) -> None:

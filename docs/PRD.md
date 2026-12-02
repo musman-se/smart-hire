@@ -62,7 +62,7 @@ Authentication and authorisation — *superseded*: added after the Module 1 revi
 | UC-1 | Create a job posting | Recruiter | Job is stored as a draft; client cannot force `published` |
 | UC-2 | Publish a job | Recruiter | *Superseded by UC-14:* publishing is now an asynchronous workflow |
 | UC-3 | Close and reopen a job | Recruiter | Closed jobs reject edits and applications; reopening returns to draft |
-| UC-4 | Search jobs | Candidate | Filter by status, required skill, title substring; paginated with a true total |
+| UC-4 | Search jobs | Candidate | Filter by status, required skill, title substring; paginated by cursor (§4.29 of ARCHITECTURE.md) |
 | UC-5 | Register as a candidate | Candidate | Profile created; duplicate email rejected with `duplicate_email` |
 | UC-6 | Update a profile | Candidate | Unsent fields unchanged; email cannot be changed via PATCH |
 | UC-7 | Apply to a job | Candidate | Application created in `applied`, subject to UC-8..UC-10 |
@@ -85,7 +85,7 @@ Authentication and authorisation — *superseded*: added after the Module 1 revi
 | FR-1.4 | Lifecycle transitions are named actions (`/publish`, `/close`, `/reopen`), not field edits |
 | FR-1.5 | Closed jobs reject edits |
 | FR-1.6 | Required skills are trimmed, lowercased and de-duplicated on input |
-| FR-1.7 | List jobs filtered by status, skill or title, paginated, returning the unpaginated total |
+| FR-1.7 | List jobs filtered by status, skill or title, paginated by cursor (no total: see ARCHITECTURE.md §4.29) |
 | FR-1.8 | Deleting a job cascades to its applications |
 
 ### 5.2 Candidate management
@@ -147,8 +147,10 @@ Authentication and authorisation — *superseded*: added after the Module 1 revi
 3. **Eligibility requires one overlapping skill, not all.** Requiring every listed skill
    would reject reasonable candidates; the brief does not specify, so the looser rule was
    chosen and documented rather than assumed.
-4. **Offset pagination.** Simple and adequate at this scale. It drifts when rows are
-   inserted mid-scroll; keyset pagination is the fix when volume demands it.
+4. **No totals on the big lists.** Jobs, applications and candidates are paged by
+   cursor, so they cost the same at any depth and do not drift when rows arrive
+   mid-scroll; the price is Previous/Next instead of numbered pages, and no "of N".
+   See ARCHITECTURE.md §4.29.
 5. **Single API instance.** No distributed coordination is needed because correctness
    rests on database constraints, which hold across any number of instances.
 6. **Resume handling is a URL, not an upload.** File storage and resume parsing are later
@@ -175,7 +177,7 @@ Authentication and authorisation — *superseded*: added after the Module 1 revi
 | FR-1.4 | `POST /jobs/{id}/publish` in `app/publishing/router.py` (was `routers/jobs.py`) | `test_publish_sets_status_and_timestamp` |
 | FR-1.5 | `JobNotOpenError` guard in `update_job` | `test_closed_job_cannot_be_edited` |
 | FR-1.6 | `normalise_skill_names` in `app/skills/schemas.py` | `test_create_job_starts_as_draft` |
-| FR-1.7 | `list_jobs` filters plus `Page[T]` | `test_list_filters_by_status_and_skill`, `test_pagination_reports_total_beyond_the_page` |
+| FR-1.7 | `list_jobs` filters plus `keyset_page` / `CursorPage[T]` | `test_list_filters_by_status_and_skill`, `test_a_full_page_says_there_is_another`, `tests/test_pagination.py` |
 | FR-1.8 | `ON DELETE CASCADE` on `applications.job_id` | `test_deleting_a_job_cascades_to_its_applications` |
 | FR-2.1 | `unique=True` on `candidates.email` | `test_duplicate_email_is_rejected` |
 | FR-2.2 | `normalise_email` validator | `test_register_candidate` |

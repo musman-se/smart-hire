@@ -66,7 +66,13 @@ export {
   type SegmentedControlProps,
   type SegmentedOption,
 } from "./SegmentedControl";
-export { Pagination, pageItems, type PaginationProps } from "./Pagination";
+export {
+  CursorPagination,
+  Pagination,
+  pageItems,
+  type CursorPaginationProps,
+  type PaginationProps,
+} from "./Pagination";
 
 // Overlays
 export { Modal, type ModalProps } from "./Modal";

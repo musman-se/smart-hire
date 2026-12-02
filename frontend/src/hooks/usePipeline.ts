@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
 import { applicationsApi } from "../api/resources";
-import type { Application, ApplicationStage, Page } from "../api/types";
+import type { Application, ApplicationStage, CursorPage } from "../api/types";
 import { withStage } from "../components/pipeline/model";
 import { invalidateAllBut, keys, useCandidatesByIds, useJobApplications } from "./queries";
 
@@ -56,7 +56,7 @@ export function useMoveApplication(jobId: string) {
     onMutate: async ({ id, stage }) => {
       // An in-flight poll landing after this would put the card back where it was.
       await client.cancelQueries({ queryKey: listKey });
-      const list = client.getQueryData<Page<Application>>(listKey);
+      const list = client.getQueryData<CursorPage<Application>>(listKey);
       const from = list?.items.find((application) => application.id === id)?.stage;
       if (list) client.setQueryData(listKey, withStage(list, id, stage));
       return { from };
@@ -64,7 +64,7 @@ export function useMoveApplication(jobId: string) {
     onError: (_error, { id, stage }, context) => {
       const from = context?.from;
       if (!from) return;
-      client.setQueryData<Page<Application>>(listKey, (list) =>
+      client.setQueryData<CursorPage<Application>>(listKey, (list) =>
         list?.items.some((application) => application.id === id && application.stage === stage)
           ? withStage(list, id, from)
           : list,

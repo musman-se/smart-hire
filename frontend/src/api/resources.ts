@@ -13,6 +13,7 @@ import type {
   Candidate,
   CandidateRegistration,
   CandidateUpdate,
+  CursorPage,
   InvitationIssued,
   InvitationPreview,
   Job,
@@ -22,6 +23,7 @@ import type {
   JobUpdate,
   Notification,
   Page,
+  PageCursor,
   Publication,
   RecruiterInvite,
   RecruiterInvited,
@@ -34,22 +36,20 @@ import type {
   User,
 } from "./types";
 
-export interface JobFilters {
+export interface JobFilters extends PageCursor {
   status?: JobStatus | "";
   skill?: string;
   search?: string;
   limit?: number;
-  offset?: number;
 }
 
-export interface CandidateFilters {
+export interface CandidateFilters extends PageCursor {
   skill?: string;
   search?: string;
   min_experience?: number;
   /** Only these candidates (at most 100) — the applicants on one page, say. */
   ids?: readonly string[];
   limit?: number;
-  offset?: number;
 }
 
 /** The most ids one `ids` or `job_id` list may carry (the API's page cap). */
@@ -83,7 +83,7 @@ export const authApi = {
 };
 
 export const jobsApi = {
-  list: (filters: JobFilters) => api.get<Page<Job>>(`/jobs${toQuery({ ...filters })}`),
+  list: (filters: JobFilters) => api.get<CursorPage<Job>>(`/jobs${toQuery({ ...filters })}`),
   /** Every status, zero included, in one request. Recruiters only. */
   statusCounts: () => api.get<Record<JobStatus, number>>("/jobs/status-counts"),
   get: (id: string) => api.get<Job>(`/jobs/${seg(id)}`),
@@ -120,23 +120,24 @@ export const teamApi = {
 
 export const candidatesApi = {
   list: (filters: CandidateFilters) =>
-    api.get<Page<Candidate>>(`/candidates${toQuery({ ...filters })}`),
+    api.get<CursorPage<Candidate>>(`/candidates${toQuery({ ...filters })}`),
   get: (id: string) => api.get<Candidate>(`/candidates/${seg(id)}`),
   update: (id: string, payload: CandidateUpdate) =>
     api.patch<Candidate>(`/candidates/${seg(id)}`, payload),
 };
 
-export interface ApplicationFilters {
+export interface ApplicationFilters extends PageCursor {
   job_id?: string;
   candidate_id?: string;
   stage?: ApplicationStage | "";
+  /** Newest first by default; "oldest" puts the longest-waiting first. */
+  order?: "newest" | "oldest";
   limit?: number;
-  offset?: number;
 }
 
 export const applicationsApi = {
   list: (filters: ApplicationFilters) =>
-    api.get<Page<Application>>(`/applications${toQuery({ ...filters })}`),
+    api.get<CursorPage<Application>>(`/applications${toQuery({ ...filters })}`),
   /** Every stage, zero included — across all jobs, or for one. Recruiters only. */
   stageCounts: (jobId?: string) =>
     api.get<Record<ApplicationStage, number>>(
@@ -148,7 +149,7 @@ export const applicationsApi = {
     api.get<Record<string, number>>(`/applications/job-counts${toQuery({ job_id: jobIds })}`),
   get: (id: string) => api.get<Application>(`/applications/${seg(id)}`),
   forJob: (jobId: string, filters: { stage?: ApplicationStage | ""; limit?: number } = {}) =>
-    api.get<Page<Application>>(`/jobs/${seg(jobId)}/applications${toQuery({ ...filters })}`),
+    api.get<CursorPage<Application>>(`/jobs/${seg(jobId)}/applications${toQuery({ ...filters })}`),
   apply: (jobId: string, payload: ApplicationCreate, idempotencyKey?: string) =>
     api.post<Application>(`/jobs/${seg(jobId)}/applications`, payload, { idempotencyKey }),
   advance: (id: string, stage: ApplicationStage, note?: string) =>

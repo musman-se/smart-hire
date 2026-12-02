@@ -37,6 +37,7 @@ from app.candidates.service import get_candidate
 from app.core.config import settings
 from app.core.errors import DomainError
 from app.core.ids import new_id
+from app.core.pagination import CursorPagination, Window, keyset_page
 from app.jobs.enums import JobStatus
 from app.jobs.errors import JobNotFoundError
 from app.jobs.models import Job
@@ -243,13 +244,14 @@ async def _apply(
 
 async def list_applications(
     session: AsyncSession,
+    pagination: CursorPagination,
     *,
-    limit: int,
-    offset: int,
     job_id: uuid.UUID | None = None,
     candidate_id: uuid.UUID | None = None,
     stage: ApplicationStage | None = None,
-) -> tuple[list[Application], int]:
+    newest_first: bool = True,
+) -> Window[Application]:
+    """One page of applications. Keyset-paginated: see app/core/pagination.py."""
     filters = []
     if job_id is not None:
         filters.append(Application.job_id == job_id)
@@ -258,16 +260,14 @@ async def list_applications(
     if stage is not None:
         filters.append(Application.stage == stage)
 
-    total = await session.scalar(select(func.count()).select_from(Application).where(*filters)) or 0
-
-    rows = await session.scalars(
-        select(Application)
-        .where(*filters)
-        .order_by(Application.created_at.desc(), Application.id.desc())
-        .limit(limit)
-        .offset(offset)
+    return await keyset_page(
+        session,
+        select(Application).where(*filters),
+        pagination,
+        created_at=Application.created_at,
+        row_id=Application.id,
+        newest_first=newest_first,
     )
-    return list(rows), total
 
 
 async def count_by_stage(

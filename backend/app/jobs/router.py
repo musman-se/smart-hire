@@ -16,7 +16,7 @@ from app.auth.enums import Role
 from app.auth.models import User
 from app.core.db import SessionDep
 from app.core.idempotency import IdempotencyDep, IdempotencyKey
-from app.core.pagination import Page, PaginationDep
+from app.core.pagination import CursorPage, CursorPaginationDep
 from app.core.schemas import QueryText
 from app.jobs import service as job_service
 from app.jobs.enums import JobStatus
@@ -46,7 +46,7 @@ def _as_seen_by(user: User, job: Job) -> JobRead:
 
 @router.get(
     "",
-    response_model=Page[JobRead],
+    response_model=CursorPage[JobRead],
     summary="List jobs",
     description=(
         "A candidate sees published jobs only; asking for any other `status` returns an empty page."
@@ -55,25 +55,23 @@ def _as_seen_by(user: User, job: Job) -> JobRead:
 async def list_jobs(
     session: SessionDep,
     user: CurrentUserDep,
-    pagination: PaginationDep,
+    pagination: CursorPaginationDep,
     status_filter: Annotated[JobStatus | None, Query(alias="status")] = None,
     skill: Annotated[QueryText | None, Query(description="Match one required skill")] = None,
     search: Annotated[QueryText | None, Query(description="Case-insensitive title match")] = None,
-) -> Page[JobRead]:
+) -> CursorPage[JobRead]:
     if user.role is Role.CANDIDATE:
         if status_filter not in (None, CANDIDATE_VISIBLE):
-            return Page[JobRead].of([], 0, pagination)
+            return CursorPage[JobRead](
+                items=[], limit=pagination.limit, next_cursor=None, previous_cursor=None
+            )
         status_filter = CANDIDATE_VISIBLE
 
-    jobs, total = await job_service.list_jobs(
-        session,
-        limit=pagination.limit,
-        offset=pagination.offset,
-        status=status_filter,
-        skill=skill,
-        search=search,
+    window = await job_service.list_jobs(
+        session, pagination, status=status_filter, skill=skill, search=search
     )
-    return Page[JobRead].of([_as_seen_by(user, job) for job in jobs], total, pagination)
+    items = [_as_seen_by(user, job) for job in window.rows]
+    return CursorPage[JobRead].of(items, window, pagination)
 
 
 @router.post(
