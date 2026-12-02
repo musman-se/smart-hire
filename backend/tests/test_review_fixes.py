@@ -63,7 +63,7 @@ async def test_wildcards_in_a_search_match_themselves(client: AsyncClient) -> No
     everything = (await client.get("/jobs", params={"search": "%"})).json()
 
     assert [job["title"] for job in found["items"]] == ["Data_Lake Engineer"]
-    assert everything["total"] == 0
+    assert everything["items"] == []
 
 
 async def test_a_row_outside_todays_input_rules_still_lists(
@@ -331,7 +331,6 @@ async def test_candidates_are_fetched_by_id_in_one_request(client: AsyncClient) 
 
     page = (await client.get("/candidates", params=[("ids", c["id"]) for c in wanted])).json()
 
-    assert page["total"] == 3
     assert {c["id"] for c in page["items"]} == {c["id"] for c in wanted}
 
 

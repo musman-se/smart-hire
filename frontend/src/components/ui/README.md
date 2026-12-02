@@ -180,7 +180,8 @@ Put one control inside `<Field>` and it is wired automatically (id, `htmlFor`,
 | `Tabs<V>` | `{ items: { value: V; label; count?; icon?; disabled? }[]; value: V; onChange(v: V); "aria-label": string; id? }` — roving focus | `<Tabs aria-label="Stages" items={…} value={stage} onChange={setStage} />` |
 | `TabPanel` | `{ tabsId; value; children }` (pair with `<Tabs id>`) | |
 | `SegmentedControl<V>` | `{ options: { value: V; label; icon?; "aria-label"? }[]; value; onChange; "aria-label": string; size?: "sm"\|"md" }` | List / Board toggle |
-| `Pagination` | `{ total; limit; offset; onChange(offset); pageSizeOptions?: number[]; onLimitChange?(limit); compact?; noun? }` | `<Pagination {...page} onChange={(offset) => setFilters({ offset })} noun="jobs" />` |
+| `Pagination` — offset lists (team, skills) | `{ total; limit; offset; onChange(offset); pageSizeOptions?: number[]; onLimitChange?(limit); compact?; noun? }` | `<Pagination {...page} onChange={(offset) => setFilters({ offset })} noun="jobs" />` |
+| `CursorPagination` — keyset lists (jobs, applications, candidates) | `{ count; nextCursor; previousCursor; onNext(cursor); onPrevious(cursor); pageSizeOptions?; onLimitChange?(limit); limit?; noun? }` — Previous/Next only, no total | `<CursorPagination count={page.items.length} nextCursor={page.next_cursor} previousCursor={page.previous_cursor} onNext={(c) => setFilters({ page: afterPosition(c) })} onPrevious={(c) => setFilters({ page: beforePosition(c) })} />` |
 | `pageItems` | `(current, pageCount, radius = 1) => (number \| "gap")[]` | |
 
 ### Overlays

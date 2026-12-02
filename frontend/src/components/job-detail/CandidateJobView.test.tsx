@@ -15,7 +15,7 @@ vi.mock("../../api/resources", () => ({
 }));
 
 function renderView(job: Job, mine: Application[]) {
-  vi.mocked(applicationsApi.list).mockResolvedValue({ items: mine, total: mine.length, limit: 100, offset: 0 });
+  vi.mocked(applicationsApi.list).mockResolvedValue({ items: mine, limit: 100, next_cursor: null, previous_cursor: null });
   render(
     <MemoryRouter>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>

@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 
 import { APPLICATION_STAGES, type ApplicationStage, type Job } from "../../api/types";
-import { useJobApplications } from "../../hooks/queries";
+import { useJobApplicationTotal, useJobApplications } from "../../hooks/queries";
 import { useDocumentTitle } from "../../hooks/useDocumentTitle";
 import { urlParam, useUrlState } from "../../hooks/useUrlState";
 import { Icon, PageHeader, StatusPill, TabPanel, Tabs, type TabItem } from "../ui";
@@ -30,6 +30,8 @@ export function RecruiterJobView({ job }: { job: Job }) {
   const [params, setParams] = useUrlState(PARAMS);
   // The same cache entry the Applicants tab and the board read: one request for all.
   const { data: applications } = useJobApplications(job.id);
+  // The list holds the latest page only; the count covers every application.
+  const applicationTotal = useJobApplicationTotal(job.id);
 
   useDocumentTitle(job.title);
 
@@ -38,7 +40,7 @@ export function RecruiterJobView({ job }: { job: Job }) {
 
   const tabs: TabItem<Tab>[] = [
     { value: "overview", label: "Overview", icon: "layers" },
-    { value: "applicants", label: "Applicants", icon: "users", count: applications?.total },
+    { value: "applicants", label: "Applicants", icon: "users", count: applicationTotal },
     { value: "publishing", label: "Publishing", icon: job.status === "processing" ? "refresh" : "send" },
     { value: "content", label: "Content", icon: "sparkles" },
   ];
@@ -62,7 +64,7 @@ export function RecruiterJobView({ job }: { job: Job }) {
         actions={
           <JobActions
             job={job}
-            applicationCount={applications?.total}
+            applicationCount={applicationTotal}
             onShowPublishing={() => setParams({ tab: "publishing" })}
           />
         }
@@ -81,7 +83,7 @@ export function RecruiterJobView({ job }: { job: Job }) {
           <OverviewTab
             job={job}
             applications={applications?.items}
-            total={applications?.total}
+            total={applicationTotal}
             onShowStage={showStage}
           />
         )}

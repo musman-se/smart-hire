@@ -16,7 +16,7 @@ from app.candidates import service as candidate_service
 from app.candidates.errors import CandidateNotFoundError
 from app.candidates.schemas import CandidateRead, CandidateUpdate
 from app.core.db import SessionDep
-from app.core.pagination import Page, PaginationDep
+from app.core.pagination import CursorPage, CursorPaginationDep
 from app.core.schemas import QueryText
 
 router = APIRouter()
@@ -31,13 +31,13 @@ def _check_own(user_id: uuid.UUID, candidate_id: uuid.UUID) -> None:
 
 @router.get(
     "",
-    response_model=Page[CandidateRead],
+    response_model=CursorPage[CandidateRead],
     summary="List candidates",
     dependencies=[Depends(require_recruiter)],
 )
 async def list_candidates(
     session: SessionDep,
-    pagination: PaginationDep,
+    pagination: CursorPaginationDep,
     skill: Annotated[QueryText | None, Query(description="Match one skill")] = None,
     search: Annotated[QueryText | None, Query(description="Case-insensitive name match")] = None,
     min_experience: Annotated[int | None, Query(ge=0)] = None,
@@ -51,17 +51,16 @@ async def list_candidates(
             ),
         ),
     ] = None,
-) -> Page[CandidateRead]:
-    candidates, total = await candidate_service.list_candidates(
+) -> CursorPage[CandidateRead]:
+    window = await candidate_service.list_candidates(
         session,
-        limit=pagination.limit,
-        offset=pagination.offset,
+        pagination,
         skill=skill,
         search=search,
         min_experience=min_experience,
         ids=ids,
     )
-    return Page[CandidateRead].of(candidates, total, pagination)
+    return CursorPage[CandidateRead].of(window.rows, window, pagination)
 
 
 @router.get(

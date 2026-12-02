@@ -82,12 +82,14 @@ export function PipelinePage() {
   const open = (application: Application | undefined) => setParams({ applicant: application?.id ?? "" });
 
   const visibleCount = order.length;
-  const total = applications.data?.total ?? 0;
   // The board holds one page. When the job has more, each column also gets its true
   // size from the server's per-stage counts, so "Applied 37" is not read as the backlog.
-  const partial = items !== undefined && items.length < total;
+  // The list carries no total (see CursorPage), so the counts also give the job's size.
+  const partial = Boolean(applications.data?.next_cursor);
   const stageCounts = useStageCounts({ jobId, enabled: partial });
   const serverTotals = partial ? columnTotals(stageCounts.counts) : undefined;
+  const counted = partial && stageCounts.counts.applied !== undefined;
+  const total = counted ? stageCounts.total : (items?.length ?? 0);
   const filterSummary = filtering && items ? describeMatches(visibleCount, params.min > 0) : "";
 
   const breadcrumbs = [
@@ -126,7 +128,7 @@ export function PipelinePage() {
               <StatusPill status={job.status} />
               <span className="meta-item">
                 <Icon name="users" />
-                {pluralize(total, "applicant")}
+                {partial && !counted ? `${formatNumber(BOARD_LIMIT)}+ applicants` : pluralize(total, "applicant")}
               </span>
               {typeof job.max_applications === "number" && (
                 <span className="meta-item">
@@ -186,13 +188,14 @@ export function PipelinePage() {
 
       <ErrorNotice error={applications.error} />
 
-      {total > BOARD_LIMIT && (
+      {partial && (
         // The job's applicants table has the same cap, so only the queue, which pages on
         // the server, reaches the older ones. "all" because the queue opens on Applied.
         <Notice tone="info">
-          The board shows the latest {BOARD_LIMIT} of {formatNumber(total)} applications.{" "}
+          The board shows the latest {BOARD_LIMIT}
+          {counted && ` of ${formatNumber(total)}`} applications.{" "}
           <Link to={`/applications?job=${jobId}&stage=all`}>
-            See all {formatNumber(total)} in the applications queue
+            See them all in the applications queue
           </Link>
           .
         </Notice>

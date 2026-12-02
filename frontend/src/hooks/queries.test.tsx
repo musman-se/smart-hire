@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   api.candidatesList.mockImplementation((filters: CandidateFilters) =>
-    Promise.resolve({ items: (filters.ids ?? []).map(candidate), total: 0, limit: 100, offset: 0 }),
+    Promise.resolve({ items: (filters.ids ?? []).map(candidate), limit: 100, next_cursor: null, previous_cursor: null }),
   );
 });
 

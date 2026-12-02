@@ -58,7 +58,7 @@ export function CandidateHomePage() {
 
   const name = firstName(candidate.data?.full_name);
   const title = `${greeting(new Date().getHours())}${name ? `, ${name}` : ""}`;
-  const isNew = applications.isSuccess && applications.data.total === 0;
+  const isNew = applications.isSuccess && applications.data.items.length === 0;
 
   return (
     <>

@@ -265,7 +265,7 @@ async def test_list_applications_for_a_job(client: AsyncClient) -> None:
 
     response = await client.get(f"/jobs/{job['id']}/applications")
 
-    assert response.json()["total"] == 1
+    assert len(response.json()["items"]) == 1
     assert response.json()["items"][0]["job_id"] == job["id"]
 
 
@@ -318,7 +318,7 @@ async def test_job_capacity_holds_under_concurrent_applications(client: AsyncCli
 
     statuses = sorted(r.status_code for r in responses)
     assert statuses == [201, 409, 409, 409, 409]
-    assert (await client.get(f"/jobs/{job['id']}/applications")).json()["total"] == 1
+    assert len((await client.get(f"/jobs/{job['id']}/applications")).json()["items"]) == 1
 
 
 @pytest.mark.usefixtures("widen_race_window")
@@ -338,7 +338,7 @@ async def test_candidate_limit_holds_under_concurrent_applications(
     # One slot was left, so exactly one of the four may take it.
     assert sorted(r.status_code for r in responses) == [201, 409, 409, 409]
     listed = await client.get("/applications", params={"candidate_id": candidate["id"]})
-    assert listed.json()["total"] == 2
+    assert len(listed.json()["items"]) == 2
 
 
 # --- Tracking ----------------------------------------------------------------------

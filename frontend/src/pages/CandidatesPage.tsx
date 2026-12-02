@@ -8,7 +8,6 @@ import { candidatesToCsv, csvFileName, downloadCsv } from "../components/candida
 import { emailList, reconcileSelection } from "../components/candidates/selection";
 import {
   Avatar,
-  Badge,
   Button,
   Card,
   Checkbox,
@@ -18,7 +17,7 @@ import {
   ErrorNotice,
   Kbd,
   PageHeader,
-  Pagination,
+  CursorPagination,
   SearchInput,
   SegmentedControl,
   Select,
@@ -34,7 +33,7 @@ import {
   type Column,
 } from "../components/ui";
 import { useCandidates } from "../hooks/queries";
-import { useClampOffset } from "../hooks/useClampOffset";
+import { afterPosition, beforePosition, cursorOf, pageParam, useCanonicalPage } from "../hooks/useCursorPage";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useHotkeys } from "../hooks/useHotkeys";
@@ -47,7 +46,7 @@ const FILTERS = {
   q: urlParam.string(),
   skill: urlParam.string(),
   exp: urlParam.optionalNumber(),
-  offset: urlParam.number(0, { min: 0 }),
+  page: pageParam(),
   limit: urlParam.number(PAGE_SIZES[0], { min: 1, max: 100 }),
 };
 
@@ -69,24 +68,23 @@ export function CandidatesPage() {
   const toast = useToast();
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const [filters, setFilters] = useUrlState(FILTERS, { resetOnChange: "offset" });
+  const [filters, setFilters] = useUrlState(FILTERS, { resetOnChange: "page" });
   const [storedView, setView] = useLocalStorage<View>("smarthire.candidates.view", "table");
   const view: View = storedView === "grid" ? "grid" : "table";
   const [selected, setSelected] = useState<ReadonlyMap<string, Candidate>>(new Map());
 
   // The URL updates on every keystroke; the request waits for a pause.
   const search = useDebouncedValue(filters.q.trim());
-  const { data, error, isLoading, isPlaceholderData, refetch } = useCandidates({
+  const candidates = useCandidates({
     search: search || undefined,
     skill: filters.skill || undefined,
     min_experience: filters.exp,
     limit: filters.limit,
-    offset: filters.offset,
+    ...cursorOf(filters.page),
   });
+  const { data, error, isLoading, isPlaceholderData, refetch } = candidates;
   const rows = data?.items;
-  useClampOffset(data, filters.offset, filters.limit, (offset) =>
-    setFilters({ offset }, { history: "replace" }),
-  );
+  useCanonicalPage(candidates, filters.page, (page) => setFilters({ page }, { history: "replace" }));
   const hasFilters = Boolean(filters.q || filters.skill || filters.exp !== undefined);
   const highlight = useMemo(() => (filters.skill ? [filters.skill] : undefined), [filters.skill]);
 
@@ -223,13 +221,6 @@ export function CandidatesPage() {
       <PageHeader
         title="Candidates"
         description="Everyone who has registered. Search, filter and shortlist, then export or reach out."
-        meta={
-          data && (
-            <Badge tone="neutral" icon="users">
-              {pluralize(data.total, "candidate")}
-            </Badge>
-          )
-        }
       />
 
       <Card padding="none" className="candidates-panel">
@@ -359,13 +350,15 @@ export function CandidatesPage() {
           />
         )}
 
-        {data && data.total > 0 && (
+        {data && data.items.length > 0 && (
           <div className="candidates-footer">
-            <Pagination
-              total={data.total}
+            <CursorPagination
+              count={data.items.length}
+              nextCursor={data.next_cursor}
+              previousCursor={data.previous_cursor}
+              onNext={(cursor) => setFilters({ page: afterPosition(cursor) })}
+              onPrevious={(cursor) => setFilters({ page: beforePosition(cursor) })}
               limit={filters.limit}
-              offset={filters.offset}
-              onChange={(offset) => setFilters({ offset })}
               pageSizeOptions={PAGE_SIZES}
               onLimitChange={(limit) => setFilters({ limit })}
               noun="candidates"

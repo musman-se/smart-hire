@@ -225,7 +225,8 @@ async def test_a_row_stored_before_the_input_caps_still_reads_and_publishes(
 
 
 async def test_an_absurd_offset_is_a_validation_error(client: AsyncClient) -> None:
-    response = await client.get("/jobs", params={"offset": 2**63})
+    # /skills still pages by offset; the big lists page by cursor (test_pagination.py).
+    response = await client.get("/skills", params={"offset": 2**63})
 
     assert response.status_code == 422
 

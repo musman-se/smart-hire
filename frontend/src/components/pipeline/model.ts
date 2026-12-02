@@ -11,7 +11,6 @@ import {
   type Application,
   type ApplicationStage,
   type Candidate,
-  type Page,
 } from "../../api/types";
 import { humanize } from "../../lib/format";
 import { recruiterTargets } from "../applications/stages";
@@ -91,12 +90,13 @@ export function sortApplications(applications: readonly Application[], sort: Boa
   });
 }
 
-/** A page of applications with one moved — the optimistic picture of a stage change. */
-export function withStage(
-  page: Page<Application>,
+/** A page of applications with one moved — the optimistic picture of a stage change.
+ * Any page shape: the rest of it (cursors, limit) is carried over unchanged. */
+export function withStage<P extends { items: Application[] }>(
+  page: P,
   applicationId: string,
   stage: ApplicationStage,
-): Page<Application> {
+): P {
   return {
     ...page,
     items: page.items.map((application) =>

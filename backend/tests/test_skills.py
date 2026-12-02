@@ -78,8 +78,7 @@ async def test_skill_filter_matches_through_the_join_table(client: AsyncClient) 
 
     response = await client.get("/candidates", params={"skill": "Kafka"})
 
-    assert response.json()["total"] == 1
-    assert response.json()["items"][0]["full_name"] == "Kafka Person"
+    assert [c["full_name"] for c in response.json()["items"]] == ["Kafka Person"]
 
 
 async def test_list_skills_by_prefix(client: AsyncClient) -> None:

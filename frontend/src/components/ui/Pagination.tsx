@@ -128,3 +128,82 @@ export function Pagination({
     </nav>
   );
 }
+
+export interface CursorPaginationProps {
+  /** Rows on this page. */
+  count: number;
+  /** From the page: null means there is no page that way. */
+  nextCursor: string | null;
+  previousCursor: string | null;
+  onNext: (cursor: string) => void;
+  onPrevious: (cursor: string) => void;
+  /** Offer a page-size picker with these sizes (the API caps a page at 100). */
+  pageSizeOptions?: readonly number[];
+  /** Required with pageSizeOptions. The caller returns the list to its first page. */
+  onLimitChange?: (limit: number) => void;
+  limit?: number;
+  /** What is being counted: "jobs" makes it "Showing 20 jobs". */
+  noun?: string;
+}
+
+/**
+ * Previous / next over a keyset-paginated list (the API's {items, next_cursor,
+ * previous_cursor} envelope). No page numbers and no "of 340": the big lists do not
+ * count their rows — see CursorPage in api/types.ts.
+ */
+export function CursorPagination({
+  count,
+  nextCursor,
+  previousCursor,
+  onNext,
+  onPrevious,
+  pageSizeOptions,
+  onLimitChange,
+  limit,
+  noun,
+}: CursorPaginationProps) {
+  const sizeId = useId();
+
+  return (
+    <nav className="pagination" aria-label="Pagination">
+      <span className="pagination-info">
+        Showing {formatNumber(count)}
+        {noun ? ` ${noun}` : ""}
+      </span>
+
+      {pageSizeOptions && onLimitChange && (
+        <span className="pagination-size">
+          <label htmlFor={sizeId}>Rows</label>
+          <select
+            id={sizeId}
+            value={limit}
+            onChange={(event) => onLimitChange(Number(event.target.value))}
+          >
+            {pageSizeOptions.map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+          </select>
+        </span>
+      )}
+
+      <span className="spacer" />
+
+      <IconButton
+        icon="chevron-left"
+        size="sm"
+        aria-label="Previous page"
+        disabled={previousCursor === null}
+        onClick={() => previousCursor !== null && onPrevious(previousCursor)}
+      />
+      <IconButton
+        icon="chevron-right"
+        size="sm"
+        aria-label="Next page"
+        disabled={nextCursor === null}
+        onClick={() => nextCursor !== null && onNext(nextCursor)}
+      />
+    </nav>
+  );
+}

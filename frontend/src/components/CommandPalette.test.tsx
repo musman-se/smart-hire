@@ -16,7 +16,7 @@ vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ signOut: vi.fn() }),
 }));
 
-const page = <T,>(items: T[]) => ({ items, total: items.length, limit: 5, offset: 0 });
+const page = <T,>(items: T[]) => ({ items, limit: 5, next_cursor: null, previous_cursor: null });
 
 const job = {
   id: "j1",
@@ -34,7 +34,19 @@ vi.mock("../api/resources", () => ({
     get: vi.fn(async () => job),
   },
   candidatesApi: { list: vi.fn(async () => page([])), get: vi.fn() },
-  applicationsApi: { list: vi.fn(async () => ({ ...page([]), total: 3 })) },
+  applicationsApi: {
+    list: vi.fn(async () => page([])),
+    // "3 new" is the applied stage's count; lists carry no total.
+    stageCounts: vi.fn(async () => ({
+      applied: 3,
+      screening: 0,
+      interview: 0,
+      offer: 0,
+      hired: 0,
+      rejected: 0,
+      withdrawn: 0,
+    })),
+  },
 }));
 
 function Where() {

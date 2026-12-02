@@ -8,7 +8,7 @@ import {
   type Candidate,
   type Job,
 } from "../../api/types";
-import { useProcessApplication } from "../../hooks/queries";
+import { useJobApplicationTotal, useProcessApplication } from "../../hooks/queries";
 import { useNow } from "../../hooks/useNow";
 import { useJobApplicants } from "../../hooks/usePipeline";
 import {
@@ -76,7 +76,9 @@ export function ApplicantsTab({ job, filters, onFiltersChange, openId, onOpenCha
   const stageChange = useStageChange(job.id, nameOf);
 
   const items = applications.data?.items;
-  const total = applications.data?.total ?? 0;
+  // More than one page: the table holds the latest TABLE_LIMIT, so say how many exist.
+  const truncated = Boolean(applications.data?.next_cursor);
+  const total = useJobApplicationTotal(job.id, { enabled: truncated });
   const counts = useMemo(() => countByStage(items ?? []), [items]);
 
   const columns = useMemo(
@@ -169,10 +171,11 @@ export function ApplicantsTab({ job, filters, onFiltersChange, openId, onOpenCha
       />
       {items && (
         <p className="text-xs subtle">
-          {total > TABLE_LIMIT ? (
+          {truncated ? (
             // The queue pages on the server, so it is the one place the older ones are reachable.
             <>
-              Showing the latest {TABLE_LIMIT} of {formatNumber(total)} applications; sorting applies to these.{" "}
+              Showing the latest {TABLE_LIMIT}
+              {total !== undefined && ` of ${formatNumber(total)}`} applications; sorting applies to these.{" "}
               <Link to={`/applications?job=${job.id}&stage=all`}>Page through all of them</Link>.
             </>
           ) : (

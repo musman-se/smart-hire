@@ -48,12 +48,34 @@ export type Skill = Schemas["SkillRead"];
 
 export type EmploymentType = Schemas["EmploymentType"];
 
-/** The backend's paginated envelope. Generated per-item, so re-declared generically. */
+/** The backend's offset-paginated envelope, for lists that stay small (the team, the
+ * skill vocabulary). Generated per-item, so re-declared generically. */
 export interface Page<T> {
   items: T[];
   total: number;
   limit: number;
   offset: number;
+}
+
+/**
+ * The backend's keyset-paginated envelope, for lists that grow without bound: jobs,
+ * applications, candidates. No total — counting millions of rows on every page load is
+ * what keyset pagination avoids; use a count endpoint when a screen needs a number.
+ * A null cursor means there is no page that way. See backend/app/core/pagination.py.
+ */
+export interface CursorPage<T> {
+  items: T[];
+  limit: number;
+  /** Send as `after` for the next page. */
+  next_cursor: string | null;
+  /** Send as `before` for the previous page. */
+  previous_cursor: string | null;
+}
+
+/** Where a keyset-paginated request starts: nothing for the first page. */
+export interface PageCursor {
+  after?: string;
+  before?: string;
 }
 
 /**

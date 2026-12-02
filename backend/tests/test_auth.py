@@ -578,10 +578,10 @@ async def test_a_candidate_sees_only_published_jobs(client: AsyncClient) -> None
     )
 
     assert [job["id"] for job in listed.json()["items"]] == [published["id"]]
-    assert asked_for_drafts.json()["total"] == 0
+    assert len(asked_for_drafts.json()["items"]) == 0
     assert (await client.get(f"/jobs/{draft['id']}", headers=candidate["auth"])).status_code == 404
     # The recruiter sees both.
-    assert (await client.get("/jobs")).json()["total"] == 2
+    assert len((await client.get("/jobs")).json()["items"]) == 2
 
 
 async def test_a_candidate_cannot_see_another_candidates_data(client: AsyncClient) -> None:

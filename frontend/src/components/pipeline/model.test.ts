@@ -113,7 +113,7 @@ describe("sortApplications", () => {
 describe("withStage", () => {
   it("moves one application and leaves the others as they were", () => {
     const keep = application({ id: "keep" });
-    const page = { items: [application({ id: "move" }), keep], total: 2, limit: 100, offset: 0 };
+    const page = { items: [application({ id: "move" }), keep], limit: 100, next_cursor: null, previous_cursor: null };
     const next = withStage(page, "move", "screening");
     expect(next.items[0]?.stage).toBe("screening");
     expect(next.items[1]).toBe(keep);

@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { Application, Page } from "../api/types";
+import type { Application, CursorPage } from "../api/types";
 import { ToastProvider } from "../components/ui";
 import { useStageChange } from "../components/pipeline/useStageChange";
 import { keys } from "./queries";
@@ -27,11 +27,11 @@ const app = (id: string): Application =>
 describe("useMoveApplication", () => {
   it("undoes only the refused move when two overlap, and marks both while in flight", async () => {
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-    client.setQueryData<Page<Application>>(keys.jobApplications("j1"), {
+    client.setQueryData<CursorPage<Application>>(keys.jobApplications("j1"), {
       items: [app("a1"), app("a2")],
-      total: 2,
       limit: 100,
-      offset: 0,
+      next_cursor: null,
+      previous_cursor: null,
     });
     const answers: Record<string, { resolve: (a: Application) => void; reject: (e: Error) => void }> = {};
     advance.mockImplementation(
@@ -50,7 +50,7 @@ describe("useMoveApplication", () => {
       { wrapper },
     );
     const stages = () =>
-      client.getQueryData<Page<Application>>(keys.jobApplications("j1"))?.items.map((a) => a.stage);
+      client.getQueryData<CursorPage<Application>>(keys.jobApplications("j1"))?.items.map((a) => a.stage);
 
     act(() => result.current.move.mutate({ id: "a1", stage: "screening" }));
     await waitFor(() => expect(answers.a1).toBeDefined());

@@ -9,6 +9,7 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.pagination import CursorPagination, Window, keyset_page
 from app.core.schemas import contains_pattern
 from app.jobs.enums import JobStatus
 from app.jobs.errors import JobNotFoundError, JobNotOpenError
@@ -51,14 +52,13 @@ async def has_applied(session: AsyncSession, job_id: uuid.UUID, candidate_id: uu
 
 async def list_jobs(
     session: AsyncSession,
+    pagination: CursorPagination,
     *,
-    limit: int,
-    offset: int,
     status: JobStatus | None = None,
     skill: str | None = None,
     search: str | None = None,
-) -> tuple[list[Job], int]:
-    """Return one page of jobs plus the total matching the same filters."""
+) -> Window[Job]:
+    """One page of jobs, newest first. Keyset-paginated: see app/core/pagination.py."""
     filters = []
     if status is not None:
         filters.append(Job.status == status)
@@ -69,20 +69,16 @@ async def list_jobs(
     if search:
         filters.append(Job.title.ilike(contains_pattern(search.strip()), escape="\\"))
 
-    # Counted with the same filters but without limit/offset, so `total` describes the
-    # whole result set rather than the page.
-    total = await session.scalar(select(func.count()).select_from(Job).where(*filters)) or 0
-
-    rows = await session.scalars(
-        select(Job)
-        .where(*filters)
-        # id breaks ties: rows created in one transaction share created_at, and without
-        # a total order a row could appear on two pages, or on none.
-        .order_by(Job.created_at.desc(), Job.id.desc())
-        .limit(limit)
-        .offset(offset)
+    # Ordered by (created_at, id): id breaks ties, because rows created in one
+    # transaction share created_at, and without a total order a row could appear on two
+    # pages, or on none.
+    return await keyset_page(
+        session,
+        select(Job).where(*filters),
+        pagination,
+        created_at=Job.created_at,
+        row_id=Job.id,
     )
-    return list(rows), total
 
 
 async def count_by_status(session: AsyncSession) -> dict[JobStatus, int]:

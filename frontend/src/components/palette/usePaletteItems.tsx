@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 import { useAuth, useUser } from "../../auth/AuthProvider";
 import { isStaff } from "../../auth/roles";
-import { useApplications } from "../../hooks/queries";
+import { useStageCounts } from "../../hooks/queries";
 import { useGlobalSearch, type GlobalSearch } from "../../hooks/useGlobalSearch";
 import { useTheme, type ThemePreference } from "../../hooks/useTheme";
 import { NAV_ITEMS } from "../navigation";
@@ -64,12 +64,8 @@ export function usePaletteItems({
   const search = useGlobalSearch(query);
   const recruiter = isStaff(user.role);
 
-  // One limit=1 read: the total is the size of the "applied" queue.
-  const { data: newApplications } = useApplications(
-    { stage: "applied", limit: 1 },
-    { enabled: recruiter },
-  );
-  const newCount = newApplications?.total ?? 0;
+  // The size of the "applied" queue, from the per-stage counts the dashboard reads too.
+  const newCount = useStageCounts({ enabled: recruiter }).counts.applied ?? 0;
 
   const items = useMemo<PaletteItem[]>(() => {
     const go = (to: string) => () => {
@@ -82,10 +78,10 @@ export function usePaletteItems({
     };
     // The palette shows a handful of hits; this hands the search to the full list page.
     const encoded = encodeURIComponent(search.term);
-    const seeAll = (group: "Jobs" | "Candidates", total: number, to: string): PaletteItem => ({
+    const seeAll = (group: "Jobs" | "Candidates", to: string): PaletteItem => ({
       id: `${group}:all`,
       group,
-      label: `See all ${formatNumber(total)} ${group.toLowerCase()} matching “${search.term}”`,
+      label: `See all ${group.toLowerCase()} matching “${search.term}”`,
       pinned: true,
       icon: "search",
       run: go(to),
@@ -203,8 +199,8 @@ export function usePaletteItems({
         meta: recruiter ? <StatusPill status={job.status} /> : humanize(job.employment_type),
         run: go(`/jobs/${job.id}`),
       }));
-    if (search.jobs.total > search.jobs.items.length) {
-      jobs.push(seeAll("Jobs", search.jobs.total, `/jobs?search=${encoded}`));
+    if (search.jobs.more) {
+      jobs.push(seeAll("Jobs", `/jobs?search=${encoded}`));
     }
 
     const candidates: PaletteItem[] = search.candidates.items
@@ -219,8 +215,8 @@ export function usePaletteItems({
         meta: formatYears(candidate.years_experience),
         run: go(`/candidates/${candidate.id}`),
       }));
-    if (search.candidates.total > search.candidates.items.length) {
-      candidates.push(seeAll("Candidates", search.candidates.total, `/candidates?q=${encoded}`));
+    if (search.candidates.more) {
+      candidates.push(seeAll("Candidates", `/candidates?q=${encoded}`));
     }
 
     const theme: PaletteItem[] = THEME_CHOICES.map(({ value, label, icon }) => ({

@@ -100,8 +100,8 @@ export function MyApplicationsPage() {
   const onWithdraw = (application: Application) =>
     withdraw(application.id, jobTitleText(jobs.byId.get(application.job_id)));
 
-  const total = applications.data?.total ?? 0;
-  const truncated = total > all.length;
+  // Only the latest page is loaded; the list does not count the rest.
+  const truncated = Boolean(applications.data?.next_cursor);
 
   let body;
   if (applications.isLoading) {
@@ -197,7 +197,7 @@ export function MyApplicationsPage() {
 
       {truncated && (
         <Notice tone="info" title={`Showing your ${MY_APPLICATIONS_LIMIT} most recent applications`}>
-          You have {total} in all. Older ones are still on file with the hiring teams.
+          You have more than that. Older ones are still on file with the hiring teams.
         </Notice>
       )}
 
