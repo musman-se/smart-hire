@@ -3,7 +3,7 @@
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.skills.models import Skill, job_skills
@@ -91,7 +91,14 @@ async def test_list_skills_by_prefix(client: AsyncClient) -> None:
 
 
 async def test_skill_ids_are_generated_by_the_database(session: AsyncSession) -> None:
-    """GENERATED ALWAYS AS IDENTITY: a client-supplied id is refused outright."""
-    with pytest.raises(Exception, match="GENERATED ALWAYS"):
+    """GENERATED ALWAYS AS IDENTITY: a client-supplied id is refused outright.
+
+    Postgres words the refusal two ways depending on the version: "... GENERATED ALWAYS"
+    (older), or 'cannot insert a non-DEFAULT value into column "id"' (17 onwards). Either
+    is the refusal this test is about; any other error is not."""
+    with pytest.raises(
+        DBAPIError,
+        match=r'GENERATED ALWAYS|cannot insert a non-DEFAULT value into column "id"',
+    ):
         await session.execute(text("INSERT INTO skills (id, name) VALUES (999, 'cobol')"))
     await session.rollback()
