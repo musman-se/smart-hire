@@ -37,6 +37,7 @@ from app.candidates.service import get_candidate
 from app.core.config import settings
 from app.core.errors import DomainError
 from app.core.ids import new_id
+from app.core.metrics import APPLICATIONS_SUBMITTED, STAGE_CHANGES
 from app.core.pagination import CursorPagination, Window, keyset_page
 from app.jobs.enums import JobStatus
 from app.jobs.errors import JobNotFoundError
@@ -236,6 +237,9 @@ async def _apply(
         logger.info("duplicate_application_race job=%s candidate=%s", job.id, candidate.id)
         raise DuplicateApplicationError("This candidate has already applied to this job.") from exc
 
+    # Counted after the commit, so a refusal or a lost race never counts. An idempotent
+    # replay never reaches this function.
+    APPLICATIONS_SUBMITTED.inc()
     logger.info(
         "application_created id=%s job=%s candidate=%s", application.id, job.id, candidate.id
     )
@@ -332,6 +336,9 @@ async def advance_stage(
         )
     )
     await session.commit()
+    # After the commit, and never on the same-stage no-op above. Withdrawing comes
+    # through here too (to_stage="withdrawn"), as it does in the stage-change history.
+    STAGE_CHANGES.labels(target.value).inc()
     logger.info("application_stage_changed id=%s from=%s to=%s", application.id, current, target)
     return application
 

@@ -14,6 +14,7 @@ import logging
 
 from fastapi import status
 from temporalio.client import Client
+from temporalio.contrib.opentelemetry import TracingInterceptor
 from temporalio.service import RPCError
 
 from app.core.config import settings
@@ -95,6 +96,10 @@ async def get_temporal_client() -> Client:
                     settings.temporal_address,
                     namespace=settings.temporal_namespace,
                     lazy=True,
+                    # A StartWorkflow span, and the request's trace context in the
+                    # workflow's headers: the worker's spans join the request's trace.
+                    # Without a tracer provider (tracing off) it records nothing.
+                    interceptors=[TracingInterceptor()],
                 )
     return _client
 

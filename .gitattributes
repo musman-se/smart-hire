@@ -1,0 +1,3 @@
+# Config files mounted into Linux containers keep LF line endings even when checked out
+# on Windows (core.autocrlf=true would otherwise give them CRLF; some parsers mind).
+observability/** text eol=lf

@@ -59,6 +59,7 @@ from redis.exceptions import RedisError
 from app.core.config import settings
 from app.core.errors import ConflictError, DomainError, UnprocessableError
 from app.core.logging import get_request_id
+from app.core.redact import redact
 from app.core.redis import get_redis
 
 logger = logging.getLogger(__name__)
@@ -124,7 +125,7 @@ class IdempotencyStore:
         try:
             stored = await self._claim(redis_key, fingerprint)
         except RedisError as exc:
-            logger.warning("idempotency_unavailable error=%s — running unprotected", exc)
+            logger.warning("idempotency_unavailable error=%s — running unprotected", redact(exc))
             return self._respond(status_code, await operation())
 
         if stored is not None:
@@ -180,13 +181,13 @@ class IdempotencyStore:
         except RedisError as exc:
             # The action happened; only the replay is lost. A retry will hit the
             # database's own duplicate rules instead.
-            logger.warning("idempotency_store_failed error=%s", exc)
+            logger.warning("idempotency_store_failed error=%s", redact(exc))
 
     async def _release(self, redis_key: str) -> None:
         try:
             await self._redis.delete(redis_key)
         except RedisError as exc:
-            logger.warning("idempotency_release_failed error=%s", exc)
+            logger.warning("idempotency_release_failed error=%s", redact(exc))
 
     @staticmethod
     def _respond(status_code: int, result: Any) -> JSONResponse:

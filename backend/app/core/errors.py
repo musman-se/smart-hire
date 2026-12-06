@@ -10,10 +10,12 @@ is callable from a Temporal activity or a Celery worker without dragging FastAPI
 
 Every error leaves this API in one shape:
 
-    {"error": {"code": "...", "message": "...", "request_id": "..."}}
+    {"error": {"code": "...", "message": "...", "request_id": "...", "trace_id": "..."}}
 
 including FastAPI's own validation failures, which are reshaped below. A client can then
-branch on one stable `code` instead of pattern-matching prose.
+branch on one stable `code` instead of pattern-matching prose. `trace_id` is the
+OpenTelemetry trace of the failed request (null with tracing off): pasted into Jaeger,
+it shows every step the request took, in the API and in the worker.
 """
 
 import logging
@@ -23,7 +25,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.core.logging import REQUEST_ID_HEADER, get_request_id
+from app.core.logging import REQUEST_ID_HEADER, TRACE_ID_HEADER, get_request_id
+from app.core.telemetry import current_trace_id
 
 logger = logging.getLogger(__name__)
 
@@ -82,18 +85,24 @@ def _error_response(
     status_code: int, code: str, message: str, headers: dict[str, str] | None = None
 ) -> JSONResponse:
     request_id = get_request_id()
-    # The id in the header as well as the body. RequestContextMiddleware adds it to most
-    # responses, but a 500 is sent by Starlette's outermost ServerErrorMiddleware, which
-    # never passes through it.
-    with_id = {REQUEST_ID_HEADER: request_id} if request_id else {}
+    # The span is still current here, even for a 500: the tracing middleware wraps
+    # Starlette's ServerErrorMiddleware, so an unhandled error is rendered inside it.
+    trace_id = current_trace_id()
+    # The ids in the headers as well as the body. RequestContextMiddleware adds them to
+    # most responses, but a 500 is sent by Starlette's outermost ServerErrorMiddleware,
+    # which never passes through it.
+    with_ids = {REQUEST_ID_HEADER: request_id} if request_id else {}
+    if trace_id:
+        with_ids[TRACE_ID_HEADER] = trace_id
     return JSONResponse(
         status_code=status_code,
-        headers={**with_id, **(headers or {})},
+        headers={**with_ids, **(headers or {})},
         content={
             "error": {
                 "code": code,
                 "message": message,
                 "request_id": request_id,
+                "trace_id": trace_id,
             }
         },
     )

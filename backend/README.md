@@ -21,6 +21,7 @@ confirmation; idempotent creates.
 | Config | pydantic-settings | Every setting from an environment variable, validated at startup |
 | Workflows | Temporal (Python SDK) | Durable, retried, observable multi-step processes |
 | Cache | Redis | Idempotency records with expiry |
+| Observability | OpenTelemetry + Prometheus client | Traces to Jaeger over OTLP; metrics scraped by Prometheus — see [docs/OBSERVABILITY.md](../docs/OBSERVABILITY.md) |
 | Tests | pytest + httpx | In-process ASGI transport; real Postgres, Temporal and Redis |
 | Local infra | Docker Compose | One command to a working stack |
 
@@ -37,6 +38,7 @@ docker compose run --rm seed  # optional: demo data
 - API: http://localhost:8000
 - Interactive docs: http://localhost:8000/docs
 - Temporal UI: http://localhost:8233
+- Jaeger (traces): http://localhost:16686 · Grafana: http://localhost:3001 · Prometheus: http://localhost:9090
 - Postgres: `localhost:5432` · Redis: `localhost:6379`
 
 Compose starts `db`, then a one-shot `migrate` that runs `alembic upgrade head`, and
@@ -63,6 +65,7 @@ both refuse to start without it (or, for the backend, a full `DATABASE_URL`). Wi
 | Temporal | `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TASK_QUEUE` |
 | Workflows | `PUBLISHING_MAX_ATTEMPTS`, `PUBLISHING_FAULT_RATE`, `APPLICATION_PROCESSING_MAX_ATTEMPTS`, `WORKER_SHUTDOWN_GRACE_SECONDS` |
 | Redis | `REDIS_URL`, `REDIS_TIMEOUT_SECONDS`, `IDEMPOTENCY_TTL_SECONDS`, `IDEMPOTENCY_LOCK_SECONDS` |
+| Observability | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_TRACES_SAMPLER_ARG`, `METRICS_PORT`, `TEMPORAL_METRICS_PORT`, `LOG_FORMAT` — see [OBSERVABILITY.md §10](../docs/OBSERVABILITY.md#10-settings) |
 | Tests | `TEST_DATABASE_NAME`, `TEST_REDIS_URL` |
 
 ### Without Docker — API local, Postgres in a container
@@ -201,6 +204,9 @@ Skills are created implicitly when a job or candidate first lists one.
 Separate on purpose: a liveness probe that checks the database reports the API as dead
 during a brief database blip, and an orchestrator then restarts a healthy process.
 
+Neither probe is traced: they are polled every few seconds and would bury real requests
+in Jaeger (the readiness check's own SQL is suppressed too).
+
 ## Errors
 
 Every failure — including FastAPI's own validation errors — returns one shape:
@@ -210,13 +216,18 @@ Every failure — including FastAPI's own validation errors — returns one shap
   "error": {
     "code": "duplicate_application",
     "message": "This candidate has already applied to this job.",
-    "request_id": "74dfeaec055e4a57b4ab96de62c473d1"
+    "request_id": "74dfeaec055e4a57b4ab96de62c473d1",
+    "trace_id": "80c96c3b69294e06474ed9d559fc7150"
   }
 }
 ```
 
 `code` is stable and safe to branch on. `request_id` appears on every log line for that
-request and in the `X-Request-ID` response header.
+request and in the `X-Request-ID` response header. `trace_id` is the OpenTelemetry trace
+of the request — open it in Jaeger to see every span, the worker's included — and is
+also in the `X-Trace-ID` header. It is `null` only when tracing is off; with tracing on
+every request has one, but Jaeger holds the trace only if the request was sampled
+(`OTEL_TRACES_SAMPLER_ARG`), so at a production ratio most ids are for the logs. See [docs/OBSERVABILITY.md](../docs/OBSERVABILITY.md#2-following-one-request-trace-walk-through).
 
 | Code | HTTP | Meaning |
 |---|---|---|
@@ -278,7 +289,10 @@ app/
 ├── models.py          Model registry, read by Alembic
 ├── health.py          Liveness and readiness (Postgres, Temporal, Redis)
 ├── core/              config, db, base models, errors, schemas, pagination, logging,
-│                      temporal client, redis client, idempotency
+│                      temporal client, redis client, idempotency,
+│                      telemetry (tracing setup, redacting exporter), metrics
+│                      (every metric + HTTP middleware), redact (masking rules),
+│                      process (common start-up for non-HTTP processes)
 ├── auth/              users and refresh tokens · security (hashing, JWTs) ·
 │                      dependencies (who is calling) · router · cli
 ├── jobs/              models · schemas · service · router · errors · enums
@@ -323,6 +337,7 @@ alembic check               # fail if models and migrations disagree
 - [Database design — normalisation, indexes, concurrency](../docs/DATABASE.md)
 - [How migrations work](../docs/MIGRATIONS.md)
 - [Workflows — publishing and application processing](../docs/WORKFLOWS.md)
+- [Observability — traces, metrics, dashboards, alerts, logs](../docs/OBSERVABILITY.md)
 
 ## Module roadmap
 

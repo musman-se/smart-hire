@@ -1,0 +1,59 @@
+# Jaeger v2 — trace storage and the trace UI, for local development.
+#
+# Jaeger v2 is built on the OpenTelemetry Collector, so this is a collector config:
+# receivers take spans in, a pipeline moves them, extensions add storage, the query UI
+# and a health endpoint. Mounted read-only and passed with --config (docker-compose.yml).
+#
+#   OTLP over HTTP in   :4318  (the backend sends to http://jaeger:4318/v1/traces)
+#   UI and query API    :16686 (http://localhost:16686)
+#   health              :13133/status (the Compose healthcheck)
+#
+# Storage is in memory: at most 50 000 traces, all gone when the container restarts.
+# That is a development store by design; production would point jaeger_storage at
+# Elasticsearch/OpenSearch or Cassandra, or send OTLP to a managed backend.
+
+service:
+  extensions: [jaeger_storage, jaeger_query, healthcheckv2]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [jaeger_storage_exporter]
+  telemetry:
+    resource:
+      service.name: jaeger
+    logs:
+      level: info
+
+extensions:
+  healthcheckv2:
+    use_v2: true
+    http:
+      endpoint: 0.0.0.0:13133
+
+  jaeger_storage:
+    backends:
+      memstore:
+        memory:
+          max_traces: 50000
+
+  jaeger_query:
+    storage:
+      traces: memstore
+    http:
+      endpoint: 0.0.0.0:16686
+
+receivers:
+  otlp:
+    protocols:
+      # HTTP only: the backend's exporter is OTLP/HTTP (protobuf), so gRPC (4317) is not
+      # opened at all.
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: memstore

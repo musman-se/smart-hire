@@ -22,7 +22,9 @@ import asyncio
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
+from opentelemetry.instrumentation.utils import suppress_instrumentation
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionDep
 from app.core.redis import redis_is_reachable
@@ -44,6 +46,14 @@ DATABASE_CHECK_SECONDS = 2.0
 
 @router.get("/health/ready", summary="Readiness probe")
 async def readiness(session: SessionDep) -> JSONResponse:
+    # Not traced. The probe is excluded from request tracing (core.telemetry), but its
+    # SELECT 1 and Redis PING would still each become a span with no parent — an orphan
+    # trace in Jaeger every 10 s, for every replica, from the Compose healthcheck alone.
+    with suppress_instrumentation():
+        return await _check_readiness(session)
+
+
+async def _check_readiness(session: AsyncSession) -> JSONResponse:
     try:
         # Only the wait for a connection is timed out. Cancelling that is safe; cancelling
         # a query midway could leave its connection half-spoken and break the session's

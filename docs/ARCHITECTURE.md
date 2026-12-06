@@ -112,7 +112,7 @@ sequenceDiagram
     participant DB as PostgreSQL
 
     C->>MW: POST /jobs/{id}/applications + Bearer token
-    MW->>MW: assign request id
+    MW->>MW: assign request id, open the trace's server span
     MW->>R: forward
     R->>R: verify token, load user — 401 if invalid
     R->>R: role is candidate? — 403 if not
@@ -234,7 +234,8 @@ rather than failing cryptically.
 ### 4.7 One error envelope
 
 **Decision.** Every failure, including FastAPI's own validation errors, returns
-`{"error": {"code", "message", "request_id"}}`.
+`{"error": {"code", "message", "request_id", "trace_id"}}` (`trace_id` since Module 3:
+the request's trace in Jaeger, `null` when tracing is off — [OBSERVABILITY.md](OBSERVABILITY.md)).
 
 **Why.** A client can branch on a stable `code` rather than pattern-matching prose, and
 every response carries the id needed to find the matching server logs. Reshaping
@@ -700,7 +701,7 @@ to page 37. Lists say "Showing 20 jobs", not "of 340". The applications list tak
 | ~~Retried creates duplicate or mis-report~~ | Module 2 — Idempotency-Key |
 | No events emitted on publish or apply; no analytics | Module 3 — Kafka, consumers, the transactional outbox |
 | Exact-string skill matching | Module 4 — embeddings and semantic search |
-| Logs only; no metrics or traces | Module 3 — OpenTelemetry. The request id is the seam |
+| ~~Logs only; no metrics or traces~~ | Module 3 — OpenTelemetry traces, Prometheus metrics, Grafana; logs carry trace ids — [OBSERVABILITY.md](OBSERVABILITY.md) |
 | ~~Offset pagination drifts under concurrent inserts~~ | Keyset pagination on jobs, applications and candidates — §4.29 |
 | ~~Unindexed search, redundant indexes~~ | Fixed after review — [DATABASE.md §4](DATABASE.md#4-indexes) |
 | ~~Count-then-insert race on application limits~~ | Fixed after review — row locks |

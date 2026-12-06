@@ -1,0 +1,22 @@
+# Grafana data sources, provisioned at start (no clicking through the UI, nothing kept
+# in a volume). Dashboards refer to them by uid, so the uids are fixed here.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      # Matches the scrape interval, so rate() windows in the dashboards line up.
+      timeInterval: 15s
+
+  - name: Jaeger
+    uid: jaeger
+    type: jaeger
+    access: proxy
+    url: http://jaeger:16686
+    editable: false

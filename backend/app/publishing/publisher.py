@@ -18,6 +18,7 @@ from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 from temporalio.service import RPCError, RPCStatusCode
 
 from app.core.config import settings
+from app.core.redact import redact
 from app.core.temporal import (
     WorkflowStartUnknownError,
     WorkflowUnavailableError,
@@ -91,7 +92,7 @@ class TemporalJobPublisher:
                 rpc_timeout=RPC_TIMEOUT,
             )
         except RPCError as exc:
-            logger.warning("publish_start_failed job=%s error=%s", job_id, exc)
+            logger.warning("publish_start_failed job=%s error=%s", job_id, redact(exc))
             # A deadline means the request may have reached the server and been carried
             # out: the answer is unknown, not "no".
             if exc.status == RPCStatusCode.DEADLINE_EXCEEDED:
@@ -99,7 +100,7 @@ class TemporalJobPublisher:
             raise WorkflowUnavailableError() from exc
         except RuntimeError as exc:
             # What the lazy client raises when it cannot connect at all: nothing started.
-            logger.warning("publish_start_failed job=%s error=%s", job_id, exc)
+            logger.warning("publish_start_failed job=%s error=%s", job_id, redact(exc))
             raise WorkflowUnavailableError() from exc
         logger.info("publish_started job=%s", job_id)
 
