@@ -18,6 +18,7 @@ import { useReadiness } from "../hooks/queries";
 import { useTheme } from "../hooks/useTheme";
 import { isMac } from "../lib/hotkeys";
 import { CommandPalette } from "./CommandPalette";
+import { summarizeReadiness } from "./health";
 import { NAV_ITEMS, ROLE_HOME, SIDEBAR_COLLAPSED_KEY, type RouteHandle } from "./navigation";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import {
@@ -38,41 +39,27 @@ import {
 /** Below this width the sidebar becomes a drawer. Mirrors the 900px in layout.css. */
 const MOBILE_QUERY = "(max-width: 900px)";
 
-/** The dependencies /health/ready reports on, in the order the badge names them. */
-const DEPENDENCIES = ["database", "temporal", "redis"] as const;
-
 /**
  * Surfaces /health/ready in the header — for recruiters only. Degraded (Temporal or
- * Redis down) holds up publishing, which only recruiters do; candidates' reads and
- * applications keep working, so to them it would be alarming noise. They get
- * ConnectionNotice instead. With the database down the API answers 503, but it still
- * answers: that reads as degraded, naming the database, not as unreachable.
+ * Redis down, events delayed) holds up publishing and what follows from it, which only
+ * the hiring side sees; candidates' reads and applications keep working, so to them it
+ * would be alarming noise. They get ConnectionNotice instead. With the database down the
+ * API answers 503, but it still answers: that reads as degraded, naming the database,
+ * not as unreachable.
  *
- * Readiness rather than liveness: the question is "can this thing serve me", and that
- * includes its dependencies. It polls every 15 seconds.
+ * It names whatever dependencies the API reports (components/health.ts), so one the
+ * API adds appears here without a change. Readiness rather than liveness: the question
+ * is "can this thing serve me", and that includes its dependencies. It polls every 15
+ * seconds.
  */
-function HealthBadge() {
-  const { data, isError, isLoading } = useReadiness();
-
-  const unreachable = data
-    ? DEPENDENCIES.filter((name) => data[name] === "unreachable")
-    : [];
-  const degraded = data?.status === "degraded" || unreachable.length > 0;
-  const state = isLoading ? "" : isError ? "down" : degraded ? "degraded" : "up";
-  const label = isLoading
-    ? "Checking API…"
-    : isError
-      ? "API unreachable"
-      : degraded
-        ? `API degraded${unreachable.length > 0 ? ` · ${unreachable.join(", ")} down` : ""}`
-        : "API ready · db · temporal · redis";
-  const short = isLoading ? "Checking" : isError ? "Offline" : degraded ? "Degraded" : "Online";
+export function HealthBadge() {
+  const { state, label, short } = summarizeReadiness(useReadiness());
 
   return (
     <Tooltip content={label} side="bottom">
       {/* role="img" makes it one named thing: a bare span's aria-label is ignored. */}
       <span className="health" role="img" tabIndex={0} aria-label={label}>
-        <span className={cx("dot", state)} aria-hidden="true" />
+        <span className={cx("dot", state !== "checking" && state)} aria-hidden="true" />
         <span className="topbar-desktop-only" aria-hidden="true">
           {short}
         </span>

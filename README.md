@@ -40,6 +40,9 @@ with `SEED_PASSWORD` from `.env`. Candidates can also create their own account a
 | API | http://localhost:8000 |
 | Interactive API docs | http://localhost:8000/docs |
 | Temporal UI — every workflow run | http://localhost:8233 |
+| Jaeger — traces | http://localhost:16686 |
+| Grafana — dashboards (folder *SmartHire*) | http://localhost:3001 |
+| Prometheus — metrics, targets, alerts | http://localhost:9090 |
 | PostgreSQL / Redis | localhost:5432 / localhost:6379 |
 | pgAdmin (optional: `docker compose up -d pgadmin`) | http://localhost:5050 |
 
@@ -61,6 +64,11 @@ flowchart LR
     worker["worker<br/>workflows + activities"] -->|poll| temporal
     worker --> db
     migrate["migrate · alembic<br/>runs once"] -.->|must exit 0| api
+    api -.->|spans| jaeger[("jaeger<br/>traces")]
+    worker -.->|spans| jaeger
+    prometheus[("prometheus<br/>metrics + alerts")] -.->|scrape| api
+    prometheus -.->|scrape| worker
+    grafana["grafana<br/>dashboards"] --> prometheus
 ```
 
 | Service | Role |
@@ -71,19 +79,24 @@ flowchart LR
 | `worker` | Runs the `PublishJob` and `ProcessApplication` workflows (`app/worker.py`) |
 | `temporal` | Workflow engine: records every step, retries, resumes after crashes |
 | `redis` | Idempotency records, with expiry |
+| `jaeger` | Traces: receives spans (OTLP/HTTP) from `api` and `worker`, keeps the last 50 000 in memory |
+| `prometheus` | Scrapes every process's metrics every 15 s, evaluates the alert rules |
+| `grafana` | Dashboards over Prometheus, provisioned from `observability/` |
 | `web` | The recruiter console, proxying `/api` |
 | `seed` | On demand: `docker compose run --rm seed` — creates the recruiter, then seeds through the API |
 | `pgadmin` | On demand: `docker compose up -d pgadmin`; database password from `.env` |
 
 Temporal or Redis being down degrades the platform rather than stopping it: reads and
-applications keep working; publishing waits. See [docs/WORKFLOWS.md](docs/WORKFLOWS.md#5-failure-modes).
+applications keep working; publishing waits. Jaeger or Prometheus being down changes
+nothing for users: spans are dropped, metrics have a gap. See [docs/WORKFLOWS.md](docs/WORKFLOWS.md#5-failure-modes).
 
 ## Repository
 
 ```
 backend/     FastAPI, SQLAlchemy, Alembic, Temporal workers — organised by domain
 frontend/    React + TypeScript console, built with Vite
-docs/        PRD, architecture, workflows, database, migrations
+docs/        PRD, architecture, workflows, database, migrations, observability
+observability/ Jaeger, Prometheus (scrape config, alert rules) and Grafana (dashboards)
 scripts/     seed.py (demo data via the API), index-benchmark/
 ```
 
@@ -96,6 +109,7 @@ scripts/     seed.py (demo data via the API), index-benchmark/
 | [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | The two Temporal workflows, every failure mode, how to watch and demo them |
 | [docs/DATABASE.md](docs/DATABASE.md) | Normalisation, constraints, indexes with measurements, concurrency |
 | [docs/MIGRATIONS.md](docs/MIGRATIONS.md) | How Alembic works here, the mistakes it caught, and seeing it all in pgAdmin |
+| [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) | Traces, metrics, dashboards, alerts and logs: following one request end to end |
 | [backend/README.md](backend/README.md) | API reference, error codes, business rules, tests |
 | [frontend/README.md](frontend/README.md) | Vite-over-Next.js rationale, generated API types |
 

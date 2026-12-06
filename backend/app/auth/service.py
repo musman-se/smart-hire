@@ -45,6 +45,7 @@ from app.auth.security import (
 from app.core.config import settings
 from app.core.db import violated_constraint
 from app.core.ids import new_id
+from app.core.metrics import AUTH_EVENTS
 from app.recruiters.models import Recruiter
 
 logger = logging.getLogger(__name__)
@@ -85,6 +86,7 @@ async def login(session: AsyncSession, payload: LoginRequest) -> TokenPair:
         # No email in the log: a failed sign-in is often a typo'd address, which is
         # still personal data.
         logger.info("login_failed")
+        AUTH_EVENTS.labels("login_failed").inc()
         raise InvalidCredentialsError()
     # Read again under the user's lock. An admin may have deactivated the account while
     # the password was hashing — deactivating deletes every refresh token, and one issued
@@ -96,17 +98,21 @@ async def login(session: AsyncSession, payload: LoginRequest) -> TokenPair:
     user = await _lock_user(session, user.id)
     if user is None or user.password_hash != verified_hash:
         await session.rollback()
+        AUTH_EVENTS.labels("login_failed").inc()
         raise InvalidCredentialsError()
     if not user.is_active:
         # Logged before the rollback, which expires every loaded attribute.
         logger.info("login_refused_deactivated user=%s", user.id)
         await session.rollback()
+        AUTH_EVENTS.labels("login_failed").inc()
         raise AccountDeactivatedError()
 
     if upgraded_hash is not None:
         user.password_hash = upgraded_hash
     logger.info("login_succeeded user=%s role=%s", user.id, user.role)
-    return await _issue_tokens(session, user)
+    tokens = await _issue_tokens(session, user)
+    AUTH_EVENTS.labels("login_ok").inc()
+    return tokens
 
 
 async def _lock_user(session: AsyncSession, user_id: uuid.UUID) -> User | None:
@@ -140,6 +146,7 @@ async def _end_every_session(session: AsyncSession, user_id: uuid.UUID) -> None:
     await lock_account(session, user_id)
     await session.execute(delete(RefreshToken).where(RefreshToken.user_id == user_id))
     await session.commit()
+    AUTH_EVENTS.labels("refresh_reuse").inc()
     logger.warning("refresh_token_reused user=%s — every session ended", user_id)
 
 
@@ -195,7 +202,9 @@ async def refresh(session: AsyncSession, raw_token: str) -> TokenPair:
     if user is None or not user.is_active:
         await session.rollback()
         raise InvalidRefreshTokenError()
-    return await _issue_tokens(session, user)
+    tokens = await _issue_tokens(session, user)
+    AUTH_EVENTS.labels("refresh_ok").inc()
+    return tokens
 
 
 async def logout(session: AsyncSession, raw_token: str) -> None:
@@ -223,6 +232,9 @@ async def logout(session: AsyncSession, raw_token: str) -> None:
     if stored.revoked_at is None:
         await session.delete(stored)
         await session.commit()
+        # Only a live session ending counts; signing out an unknown or just-rotated
+        # token changes nothing, so it is not an event.
+        AUTH_EVENTS.labels("logout").inc()
     elif _rotated_just_now(stored, datetime.now(UTC)):
         await session.rollback()
     else:
@@ -262,7 +274,9 @@ async def change_password(session: AsyncSession, user: User, payload: PasswordCh
     locked.password_hash = new_hash
     await session.execute(delete(RefreshToken).where(RefreshToken.user_id == user.id))
     logger.info("password_changed user=%s — every session ended", user.id)
-    return await _issue_tokens(session, locked)
+    tokens = await _issue_tokens(session, locked)
+    AUTH_EVENTS.labels("password_changed").inc()
+    return tokens
 
 
 async def create_staff_account(

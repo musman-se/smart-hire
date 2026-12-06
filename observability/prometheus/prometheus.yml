@@ -1,0 +1,59 @@
+# Prometheus — scrapes every SmartHire process's metrics endpoint every 15 s and
+# evaluates the alert rules in alerts.yml. UI: http://localhost:9090 (Status > Targets,
+# Alerts). See docs/OBSERVABILITY.md.
+#
+# Every backend job uses DNS service discovery on the Compose service name: Docker's DNS
+# answers one A record per running replica, so `docker compose up --scale worker=3` is
+# scraped as three targets with no change here — and a service that does not exist yet
+# (relay, consumers, celery-worker arrive in later features) is simply no target, not a
+# DOWN one. The metrics ports (9464 ours, 9465 the Temporal SDK's) are reachable only
+# inside the Compose network; nothing publishes them.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: api
+    dns_sd_configs:
+      - names: [api]
+        type: A
+        port: 9464
+
+  - job_name: worker
+    dns_sd_configs:
+      - names: [worker]
+        type: A
+        port: 9464
+
+  # The Temporal SDK's own metrics, served by the worker's runtime (TEMPORAL_METRICS_PORT).
+  - job_name: worker-temporal
+    dns_sd_configs:
+      - names: [worker]
+        type: A
+        port: 9465
+
+  - job_name: relay
+    dns_sd_configs:
+      - names: [relay]
+        type: A
+        port: 9464
+
+  - job_name: consumers
+    dns_sd_configs:
+      - names: [consumers]
+        type: A
+        port: 9464
+
+  - job_name: celery
+    dns_sd_configs:
+      - names: [celery-worker]
+        type: A
+        port: 9464
+
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]

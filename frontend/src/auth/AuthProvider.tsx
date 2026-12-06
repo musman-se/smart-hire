@@ -1,44 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ApiError, mayPresentRefreshToken, refreshSession } from "../api/client";
 import { authApi } from "../api/resources";
 import type { TokenPair, User } from "../api/types";
 import { clearAllRecentItems } from "../components/palette/recent";
+import { AuthContext, type AuthContextValue, type AuthState } from "./context";
 import { session } from "./session";
 
-/**
- * `keepPlace` says whether sign-in should return to the page that was showing. Yes for
- * a deep link or an expired session — the same person is coming back. No after the
- * sign-out button: whoever signs in next may be someone else, and the last page was
- * the previous user's.
- */
-type AuthState =
-  | { status: "loading" }
-  | { status: "unavailable" } // a session to restore, but the API did not answer
-  | { status: "signed-out"; keepPlace: boolean }
-  | { status: "signed-in"; user: User };
-
-interface AuthContextValue {
-  state: AuthState;
-  /** From "unavailable": try restoring the session again. */
-  retry: () => void;
-  signIn: (email: string, password: string) => Promise<void>;
-  /** Sign in with a pair some other endpoint handed out — accepting an invitation
-   * answers with one, so the new recruiter does not type their password twice. */
-  adoptSession: (tokens: TokenPair) => Promise<void>;
-  signOut: () => Promise<void>;
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null);
+// The non-throwing peek lives with the context (see context.ts); it is offered here too,
+// next to useAuth and useUser, where a reader looks for it.
+export { useOptionalUser } from "./context";
 
 /**
  * Who is signed in, for the whole app. The server decides what each role may do; the

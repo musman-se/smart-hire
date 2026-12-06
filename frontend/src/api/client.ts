@@ -3,11 +3,12 @@
  *
  * The backend returns one error envelope for every failure:
  *
- *   { "error": { "code": "...", "message": "...", "request_id": "..." } }
+ *   { "error": { "code": "...", "message": "...", "request_id": "...", "trace_id": "..." } }
  *
  * so this is the only place in the app that needs to know how failures look. Everything
  * above it catches an ApiError and reads `.code` — a stable identifier — instead of
- * pattern-matching prose.
+ * pattern-matching prose. `trace_id` is the OpenTelemetry trace of the failed request
+ * (null when tracing is off); it opens that request in Jaeger.
  *
  * It is also the only place that knows about tokens. Every request carries the access
  * token; when one is refused as expired, the refresh token is exchanged for a new pair
@@ -26,35 +27,50 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly requestId?: string;
+  /** The request's trace, for Jaeger; null when the API had tracing off. */
+  readonly traceId: string | null;
 
-  constructor(status: number, code: string, message: string, requestId?: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    requestId?: string,
+    traceId: string | null = null,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.requestId = requestId;
+    this.traceId = traceId;
   }
 }
 
 interface ErrorEnvelope {
-  error?: { code?: string; message?: string; request_id?: string };
+  error?: { code?: string; message?: string; request_id?: string; trace_id?: string | null };
 }
 
 async function toApiError(response: Response): Promise<ApiError> {
   let code = "unknown_error";
   let message = `Request failed with status ${response.status}.`;
   let requestId: string | undefined;
+  let traceId: string | null = null;
 
   try {
     const body = (await response.json()) as ErrorEnvelope;
     code = body.error?.code ?? code;
     message = body.error?.message ?? message;
     requestId = body.error?.request_id;
+    traceId = body.error?.trace_id ?? null;
   } catch {
     // A non-JSON body (a proxy error page, say) leaves the defaults in place.
   }
 
-  return new ApiError(response.status, code, message, requestId);
+  // The API sends the trace id as an X-Trace-ID header too. When the body is not the
+  // envelope — cut short, or not JSON — the header is all that is left of it.
+  traceId ??= response.headers.get("X-Trace-ID");
+
+  return new ApiError(response.status, code, message, requestId, traceId);
 }
 
 /**

@@ -1,0 +1,60 @@
+# Alert rules, evaluated by Prometheus every 15 s. Firing alerts show at
+# http://localhost:9090/alerts and in Grafana's API dashboard. There is no Alertmanager:
+# nothing is paged or emailed (a documented gap, docs/OBSERVABILITY.md).
+#
+# Every threshold lives here, in one file (FR-10.10); later features append their rules
+# to this group. Unit tests for the rules: alerts_test.yml, run by the backend suite
+# (tests/test_observability_config.py) and by hand with
+#   docker compose exec prometheus promtool test rules /etc/prometheus/alerts_test.yml
+
+groups:
+  - name: smarthire
+    rules:
+      - alert: ApiHigh5xxRatio
+        # Server errors as a share of every request, over five minutes. Two per cent
+        # sustained for five more is a real fault, not one unlucky request.
+        expr: |
+          sum(rate(smarthire_http_request_duration_seconds_count{status_class="5xx"}[5m]))
+            /
+          sum(rate(smarthire_http_request_duration_seconds_count[5m]))
+            > 0.02
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: More than 2% of API requests are failing with a server error
+          description: >-
+            {{ $value | humanizePercentage }} of API requests returned 5xx over the last
+            five minutes. Open the "SmartHire API" dashboard to see which route, then
+            search Jaeger (service smarthire-api, tag error=true) for a failing trace and
+            `docker compose logs api` for its trace id.
+
+      - alert: WorkflowFailures
+        # Any Temporal workflow that ended in failure in the last 15 minutes. Activities
+        # retry on their own; a failed *workflow* means retries ran out (a job left
+        # PUBLISH_FAILED), so a single one is worth a look.
+        # The second half: the SDK creates the counter at its first failure, already at
+        # 1, and increase() needs two samples to see a rise — so the first failure since
+        # the worker started would never fire. A series that exists now but did not
+        # 15 minutes ago, and is above zero, is exactly that first failure — but only if
+        # Prometheus was scraping the worker 15 minutes ago (`up … offset 15m`). Without
+        # that guard, a Prometheus restart, a wiped volume or any gap in scraping makes
+        # an old failure look new, and the alert fires for something long over.
+        expr: |
+          increase(temporal_workflow_failed[15m]) > 0
+            or
+          (
+            ((temporal_workflow_failed > 0) unless temporal_workflow_failed offset 15m)
+              and on (job)
+            (up{job="worker-temporal"} offset 15m)
+          )
+        for: 0m
+        labels:
+          severity: ticket
+        annotations:
+          summary: A Temporal workflow failed
+          description: >-
+            {{ $value | humanize }} workflow(s) of type {{ $labels.workflow_type }} failed
+            in the last 15 minutes. Open the Temporal UI (http://localhost:8233), filter
+            by status Failed, and read the failing activity's error; the job or
+            application it names shows the outcome in the console.

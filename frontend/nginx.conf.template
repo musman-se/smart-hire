@@ -47,6 +47,14 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        # Trace context is the API's to start, not the client's. The API honours an
+        # incoming traceparent (that is how one trace crosses services), so a browser or
+        # script could otherwise force its requests to be traced whatever the sampling
+        # ratio, choose its trace id (joining someone else's trace), or carry baggage
+        # into the workflow headers. An empty value makes nginx drop the header.
+        proxy_set_header traceparent "";
+        proxy_set_header tracestate "";
+        proxy_set_header baggage "";
     }
 
     # Client-side routing: /jobs/<uuid> is a React Router path, not a file on disk, so

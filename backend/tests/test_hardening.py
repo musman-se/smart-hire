@@ -355,3 +355,45 @@ def test_the_refused_example_key_is_the_one_in_env_example() -> None:
 def test_a_short_signing_key_fails_at_startup() -> None:
     with pytest.raises(ValidationError, match="at least 32 characters"):
         Settings(_env_file=None, postgres_password="a-real-secret", jwt_secret_key="k" * 31)
+
+
+# --- observability settings -----------------------------------------------------------------
+
+
+def _settings(**values) -> Settings:
+    return Settings(
+        _env_file=None, postgres_password="a-real-secret", jwt_secret_key=JWT_KEY, **values
+    )
+
+
+def test_an_otlp_endpoint_without_a_scheme_fails_at_startup() -> None:
+    with pytest.raises(ValidationError, match="OTEL_EXPORTER_OTLP_ENDPOINT"):
+        _settings(otel_exporter_otlp_endpoint="jaeger:4318")
+
+
+def test_the_otlp_endpoint_loses_its_trailing_slash() -> None:
+    """configure_telemetry appends /v1/traces; "//v1/traces" would 404 at the receiver."""
+    assert _settings(
+        otel_exporter_otlp_endpoint="http://jaeger:4318/"
+    ).otel_exporter_otlp_endpoint == ("http://jaeger:4318")
+
+
+def test_both_metrics_servers_on_one_port_fails_at_startup() -> None:
+    with pytest.raises(ValidationError, match="TEMPORAL_METRICS_PORT"):
+        _settings(metrics_port=9464, temporal_metrics_port=9464)
+
+
+def test_both_metrics_servers_off_is_fine() -> None:
+    assert _settings(metrics_port=0, temporal_metrics_port=0).metrics_port == 0
+
+
+def test_a_sampling_ratio_above_one_fails_at_startup() -> None:
+    with pytest.raises(ValidationError, match="otel_traces_sampler_arg"):
+        _settings(otel_traces_sampler_arg=1.5)
+
+
+def test_production_allows_full_sampling() -> None:
+    """Allowed, only warned about at startup (configure_telemetry): a small production
+    may well want every trace."""
+    production = _settings(environment="production", otel_traces_sampler_arg=1.0)
+    assert production.otel_traces_sampler_arg == 1.0

@@ -8,6 +8,13 @@
 # Startup order is enforced, not hoped for: db must report healthy, then migrate must
 # exit 0, and only then does api start. web and seed wait for api to report healthy.
 #
+# OBSERVABILITY (docs/OBSERVABILITY.md) — started by a plain `up`, never waited for:
+#   Jaeger      http://localhost:16686  traces of every request, into the worker
+#   Prometheus  http://localhost:9090   metrics and alert rules
+#   Grafana     http://localhost:3001   dashboards (anonymous viewer; admin / GRAFANA_ADMIN_PASSWORD)
+# The api and worker do not depend on them: with Jaeger or Prometheus stopped, every
+# request still works, spans are dropped and one warning a minute is logged.
+#
 # CONFIGURATION
 # Every value that differs between environments comes from the root .env file (copy
 # .env.example). Each ${VAR:-default} below falls back to the default when the variable
@@ -36,6 +43,13 @@ x-backend: &backend
     POSTGRES_PORT: 5432
     TEMPORAL_ADDRESS: temporal:7233
     REDIS_URL: redis://redis:6379/0
+    # Observability. Spans go to Jaeger inside the network. The metrics port is
+    # container-internal: Prometheus scrapes it over the Compose network, and it is
+    # never published to the host (FR-10.5) — nor is /metrics a route of the API.
+    OTEL_ENABLED: "true"
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    METRICS_PORT: "9464"
+    LOG_FORMAT: json
 
 services:
   db:
@@ -162,6 +176,13 @@ services:
     <<: *backend
     restart: unless-stopped
     command: python -m app.worker
+    # Merged into the shared map, not replacing it: a service-level `environment:`
+    # would otherwise drop every x-backend variable (YAML merges one level deep).
+    environment:
+      <<: *backend-environment
+      # The Temporal SDK's own metrics (workflow and activity counts, latencies), on a
+      # second internal port next to ours (9464).
+      TEMPORAL_METRICS_PORT: "9465"
     # Longer than WORKER_SHUTDOWN_GRACE_SECONDS (20), so running activities get their
     # grace period before Docker escalates to SIGKILL.
     stop_grace_period: 30s
@@ -194,6 +215,84 @@ services:
       retries: 3
     depends_on:
       api:
+        condition: service_healthy
+
+  # Jaeger v2: receives spans over OTLP/HTTP and shows them as traces. In-memory store
+  # (50 000 traces, gone on restart), configured in observability/jaeger/config.yaml.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    container_name: smarthire-jaeger
+    restart: unless-stopped
+    command: ["--config", "/etc/jaeger/config.yaml"]
+    volumes:
+      - ./observability/jaeger/config.yaml:/etc/jaeger/config.yaml:ro
+    ports:
+      # Loopback only, like every tool here: none of them has authentication.
+      - "127.0.0.1:${JAEGER_UI_HOST_PORT:-16686}:16686"  # UI: http://localhost:16686
+      # OTLP/HTTP, so a backend run on the host (OTEL_ENABLED=true) can send spans too.
+      - "127.0.0.1:${JAEGER_OTLP_HOST_PORT:-4318}:4318"
+    healthcheck:
+      # The collector's health extension; busybox wget ships with the image.
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:13133/status"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+
+  # Prometheus: scrapes every backend process's metrics port and evaluates the alert
+  # rules. Config and rules from observability/prometheus (read-only); samples kept for
+  # three days in the prometheus-data volume.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    container_name: smarthire-prometheus
+    restart: unless-stopped
+    # Setting command replaces the image's default arguments, so the config and storage
+    # paths are repeated here along with the retention.
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=3d
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"  # UI: http://localhost:9090
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+
+  # Grafana: the three SmartHire dashboards (API, Pipeline, Hiring), provisioned from
+  # observability/grafana — data sources and dashboards are files, so the container
+  # keeps no state and needs no volume. Anonymous visitors get read-only access.
+  grafana:
+    image: grafana/grafana:13.0.14
+    container_name: smarthire-grafana
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      # Local only, like every credential in .env.example.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/api.json
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      # 3001 on the host: 3000 is the console.
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3001}:3000"  # http://localhost:3001
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
+    depends_on:
+      prometheus:
         condition: service_healthy
 
   # Demo data, on demand: `docker compose run --rm seed`. The "tools" profile keeps it
@@ -286,3 +385,4 @@ volumes:
   pgdata:
   temporal-data:
   pgadmin-data:
+  prometheus-data:

@@ -33,6 +33,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from app.core.config import settings
+from app.core.metrics import JOBS_PUBLISHED
 from app.jobs.enums import JobStatus
 from app.jobs.models import DESCRIPTION_MAX_LENGTH, Job
 from app.publishing.content import (
@@ -85,6 +86,13 @@ def _inject_fault(step: str) -> None:
     rate = settings.publishing_fault_rate
     if rate and random.random() < rate:
         raise RuntimeError(f"Injected fault in {step} (PUBLISHING_FAULT_RATE={rate})")
+
+
+def _first_attempt() -> bool:
+    """Whether this is the activity's first attempt — what a metric that must not count a
+    retry twice needs to know. Called directly (the tests' inline publisher), outside any
+    activity context, it is a single attempt."""
+    return not activity.in_activity() or activity.info().attempt == 1
 
 
 class PublishingActivities:
@@ -212,10 +220,11 @@ class PublishingActivities:
                 .returning(Job.id)
             )
             published = result.scalar_one_or_none() is not None
+            refreshed = cleared_error = False
             if not published:
                 # A content refresh of a live job: it stays PUBLISHED, and a reason left
                 # by an earlier failed refresh no longer applies.
-                await session.execute(
+                cleared = await session.execute(
                     update(Job)
                     .where(
                         Job.id == uuid.UUID(job_id),
@@ -223,8 +232,25 @@ class PublishingActivities:
                         Job.publish_error.is_not(None),
                     )
                     .values(publish_error=None)
+                    .returning(Job.id)
                 )
+                cleared_error = cleared.scalar_one_or_none() is not None
+                # For the metric only: a refresh, or a job closed meanwhile (not counted).
+                status = await session.scalar(select(Job.status).where(Job.id == uuid.UUID(job_id)))
+                refreshed = status == JobStatus.PUBLISHED
             await session.commit()
+        # Counted after the commit. The compare-and-set makes "published" exact. A job
+        # found PUBLISHED is ambiguous on a retry: a refresh, or this very publish whose
+        # first attempt committed but whose completion was lost (worker restart,
+        # timeout) — counting it would record a publish twice, once as a refresh. So a
+        # first attempt counts a refresh, and a retry only when the row proves no earlier
+        # attempt committed: it still held a failed refresh's reason, which that commit
+        # would have cleared. A retry of a refresh with no such reason is not counted —
+        # an undercount while the system is unhealthy, documented in OBSERVABILITY.md.
+        if published:
+            JOBS_PUBLISHED.labels("published").inc()
+        elif refreshed and (_first_attempt() or cleared_error):
+            JOBS_PUBLISHED.labels("refreshed").inc()
         logger.info("job_mark_published job=%s changed=%s", job_id, published)
         return published
 
@@ -245,15 +271,29 @@ class PublishingActivities:
                 .returning(Job.id)
             )
             changed = result.scalar_one_or_none() is not None
+            counted = changed  # the compare-and-set above succeeds once per failure
             if not changed and data.refresh:
+                reason = f"Refreshing the analysis failed: {data.reason}"[:1000]
+                # Locked and read first: the reason it held tells a retry whether an
+                # earlier attempt already committed this one.
+                previous = await session.scalar(
+                    select(Job.publish_error)
+                    .where(Job.id == uuid.UUID(data.job_id), Job.status == JobStatus.PUBLISHED)
+                    .with_for_update()
+                )
                 result = await session.execute(
                     update(Job)
                     .where(Job.id == uuid.UUID(data.job_id), Job.status == JobStatus.PUBLISHED)
-                    .values(publish_error=f"Refreshing the analysis failed: {data.reason}"[:1000])
+                    .values(publish_error=reason)
                     .returning(Job.id)
                 )
                 changed = result.scalar_one_or_none() is not None
+                # This update matches on every attempt, so a retry counts only when the
+                # row did not hold this reason yet: no earlier attempt committed it.
+                counted = changed and (_first_attempt() or previous != reason)
             await session.commit()
+        if counted:
+            JOBS_PUBLISHED.labels("failed").inc()
         logger.warning("job_publish_failed job=%s reason=%s", data.job_id, data.reason)
         return changed
 

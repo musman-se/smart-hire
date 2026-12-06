@@ -1,0 +1,127 @@
+# Unit tests for alerts.yml (promtool feeds the series in and checks what fires when):
+#   docker compose exec prometheus promtool test rules /etc/prometheus/alerts_test.yml
+
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 5 server errors in every 105 requests (4.8%), for 20 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'smarthire_http_request_duration_seconds_count{job="api",instance="api:9464",method="GET",route="/jobs",status_class="2xx"}'
+        values: "0+100x20"
+      - series: 'smarthire_http_request_duration_seconds_count{job="api",instance="api:9464",method="GET",route="/jobs",status_class="5xx"}'
+        values: "0+5x20"
+    alert_rule_test:
+      # Over the threshold, but not yet for five minutes: pending, not firing.
+      - eval_time: 4m
+        alertname: ApiHigh5xxRatio
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ApiHigh5xxRatio
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: More than 2% of API requests are failing with a server error
+              description: >-
+                4.762% of API requests returned 5xx over the last five minutes. Open the
+                "SmartHire API" dashboard to see which route, then search Jaeger (service
+                smarthire-api, tag error=true) for a failing trace and `docker compose
+                logs api` for its trace id.
+
+  # 1 server error in every 101 requests (1%): below the threshold, never fires.
+  - interval: 1m
+    input_series:
+      - series: 'smarthire_http_request_duration_seconds_count{job="api",instance="api:9464",method="GET",route="/jobs",status_class="2xx"}'
+        values: "0+100x20"
+      - series: 'smarthire_http_request_duration_seconds_count{job="api",instance="api:9464",method="GET",route="/jobs",status_class="5xx"}'
+        values: "0+1x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ApiHigh5xxRatio
+        exp_alerts: []
+
+  # One PublishJob workflow fails at minute 3: the alert fires at once (for: 0m) and
+  # clears once the failure is older than 15 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'temporal_workflow_failed{job="worker-temporal",instance="worker:9465",namespace="default",task_queue="smarthire",workflow_type="PublishJob"}'
+        values: "0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: WorkflowFailures
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: WorkflowFailures
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              job: worker-temporal
+              instance: worker:9465
+              namespace: default
+              task_queue: smarthire
+              workflow_type: PublishJob
+            exp_annotations:
+              summary: A Temporal workflow failed
+              description: >-
+                1 workflow(s) of type PublishJob failed in the last 15 minutes. Open the
+                Temporal UI (http://localhost:8233), filter by status Failed, and read the
+                failing activity's error; the job or application it names shows the outcome
+                in the console.
+      - eval_time: 20m
+        alertname: WorkflowFailures
+        exp_alerts: []
+
+  # The worker's first failure since it started: the SDK creates the counter already at
+  # 1, so increase() alone would see no rise and the alert would never fire. Prometheus
+  # has been scraping the worker for 19 minutes when it happens.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="worker-temporal",instance="worker:9465"}'
+        values: "1x40"
+      - series: 'temporal_workflow_failed{job="worker-temporal",instance="worker:9465",namespace="default",task_queue="smarthire",workflow_type="PublishJob"}'
+        values: "_x19 1x20"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: WorkflowFailures
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: WorkflowFailures
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              job: worker-temporal
+              instance: worker:9465
+              namespace: default
+              task_queue: smarthire
+              workflow_type: PublishJob
+            exp_annotations:
+              summary: A Temporal workflow failed
+              description: >-
+                1 workflow(s) of type PublishJob failed in the last 15 minutes. Open the
+                Temporal UI (http://localhost:8233), filter by status Failed, and read the
+                failing activity's error; the job or application it names shows the outcome
+                in the console.
+      - eval_time: 38m
+        alertname: WorkflowFailures
+        exp_alerts: []
+
+  # A failure from hours ago, seen by a Prometheus that has just started (restart, wiped
+  # volume, or a long scrape gap): the counter is already 1 at its first sample, and
+  # nothing was scraped 15 minutes earlier. Old news — the alert must stay quiet.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="worker-temporal",instance="worker:9465"}'
+        values: "_x19 1x20"
+      - series: 'temporal_workflow_failed{job="worker-temporal",instance="worker:9465",namespace="default",task_queue="smarthire",workflow_type="PublishJob"}'
+        values: "_x19 1x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: WorkflowFailures
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: WorkflowFailures
+        exp_alerts: []

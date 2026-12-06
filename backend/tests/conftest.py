@@ -12,39 +12,56 @@ types — either behave differently on SQLite or do not exist there. A test suit
 passes on a database you do not deploy proves very little.
 
 If Postgres is not reachable, every database test skips with a clear message rather than
-failing noisily.
+failing noisily — or, with `pytest --require-infra`, fails (see tests/infra.py).
 """
 
-import asyncio
 import os
-import uuid
-from collections.abc import AsyncGenerator, Iterator
 
-import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
-from pwdlib import PasswordHash
-from pwdlib.hashers.argon2 import Argon2Hasher
-from redis.asyncio import Redis
-from redis.exceptions import RedisError
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from temporalio.client import Client
+# Before anything imports `app`, whose settings are read once at import. Forced, not
+# defaulted: a developer shell with OTEL_ENABLED=true or METRICS_PORT=9464 must not make
+# the suite export spans to a real Jaeger or try to bind a port. Tests that need tracing
+# use the `spans` fixture, which installs an in-memory provider instead.
+os.environ["OTEL_ENABLED"] = "false"
+os.environ["METRICS_PORT"] = "0"
+os.environ["TEMPORAL_METRICS_PORT"] = "0"
 
-from app.applications.processor import get_application_processor
-from app.auth import security
-from app.auth import service as auth_service
-from app.auth.enums import Role
-from app.auth.models import User
-from app.auth.security import create_access_token
-from app.core.config import settings
-from app.core.db import get_session
-from app.core.idempotency import IdempotencyStore, get_idempotency_store
-from app.main import app
-from app.models import Base
-from app.publishing.publisher import get_job_publisher
-from tests.factories import TEST_PASSWORD
-from tests.fakes import InlineApplicationProcessor, InlineJobPublisher
+import asyncio  # noqa: E402
+import uuid  # noqa: E402
+from collections.abc import AsyncGenerator, Iterator  # noqa: E402
+
+import pytest  # noqa: E402
+import pytest_asyncio  # noqa: E402
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+from pwdlib import PasswordHash  # noqa: E402
+from pwdlib.hashers.argon2 import Argon2Hasher  # noqa: E402
+from redis.asyncio import Redis  # noqa: E402
+from redis.exceptions import RedisError  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
+from temporalio.client import Client  # noqa: E402
+
+from app.applications.processor import get_application_processor  # noqa: E402
+from app.auth import security  # noqa: E402
+from app.auth import service as auth_service  # noqa: E402
+from app.auth.enums import Role  # noqa: E402
+from app.auth.models import User  # noqa: E402
+from app.auth.security import create_access_token  # noqa: E402
+from app.core.config import settings  # noqa: E402
+from app.core.db import get_session  # noqa: E402
+from app.core.idempotency import IdempotencyStore, get_idempotency_store  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models import Base  # noqa: E402
+from app.publishing.publisher import get_job_publisher  # noqa: E402
+from tests.factories import TEST_PASSWORD  # noqa: E402
+from tests.fakes import InlineApplicationProcessor, InlineJobPublisher  # noqa: E402
+
+# Imported here as well as loaded as a plugin below; registered first, so pytest can
+# still rewrite its asserts.
+pytest.register_assert_rewrite("tests.infra")
+from tests.infra import infra_unavailable  # noqa: E402
+
+# --require-infra, the infra-skip summary, and the `spans` / `traced_temporal` fixtures.
+pytest_plugins = ["tests.infra"]
 
 
 def _swap_database(url: str, name: str) -> str:
@@ -97,7 +114,7 @@ def fast_password_hashing() -> Iterator[None]:
 
 
 @pytest_asyncio.fixture(scope="session")
-async def engine() -> AsyncGenerator:
+async def engine(request: pytest.FixtureRequest) -> AsyncGenerator:
     # CREATE DATABASE cannot run inside a transaction, hence AUTOCOMMIT.
     admin = create_async_engine(ADMIN_DATABASE_URL, isolation_level="AUTOCOMMIT")
 
@@ -122,7 +139,11 @@ async def engine() -> AsyncGenerator:
             await conn.execute(text(f'CREATE DATABASE "{TEST_DB_NAME}"'))
     except Exception as exc:  # noqa: BLE001 - any connection failure means "no database"
         await admin.dispose()
-        pytest.skip(f"PostgreSQL unreachable ({type(exc).__name__}). Run: docker compose up -d db")
+        infra_unavailable(
+            request.config,
+            "postgres",
+            f"PostgreSQL unreachable ({type(exc).__name__}). Run: docker compose up -d db",
+        )
     finally:
         await admin.dispose()
 
@@ -189,7 +210,7 @@ async def processor(engine) -> InlineApplicationProcessor:
 
 
 @pytest_asyncio.fixture
-async def temporal() -> Client:
+async def temporal(request: pytest.FixtureRequest) -> Client:
     """A client for the Compose Temporal server; the test skips if it is unreachable."""
     try:
         client = await asyncio.wait_for(
@@ -198,8 +219,10 @@ async def temporal() -> Client:
         )
         await asyncio.wait_for(client.service_client.check_health(), timeout=5)
     except Exception as exc:  # noqa: BLE001 - any failure means "no server to test against"
-        pytest.skip(
-            f"Temporal unreachable ({type(exc).__name__}). Run: docker compose up -d temporal"
+        infra_unavailable(
+            request.config,
+            "temporal",
+            f"Temporal unreachable ({type(exc).__name__}). Run: docker compose up -d temporal",
         )
     return client
 
@@ -221,11 +244,15 @@ async def test_redis() -> AsyncGenerator[Redis]:
 
 
 @pytest_asyncio.fixture
-async def redis_available(test_redis: Redis) -> None:
+async def redis_available(request: pytest.FixtureRequest, test_redis: Redis) -> None:
     try:
         await test_redis.ping()
     except (RedisError, OSError) as exc:
-        pytest.skip(f"Redis unreachable ({type(exc).__name__}). Run: docker compose up -d redis")
+        infra_unavailable(
+            request.config,
+            "redis",
+            f"Redis unreachable ({type(exc).__name__}). Run: docker compose up -d redis",
+        )
 
 
 @pytest_asyncio.fixture

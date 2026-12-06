@@ -137,8 +137,8 @@ moon monitor keyboard command`
 
 | Export | Props | Example |
 |---|---|---|
-| `Notice` | `{ tone?: "info"\|"success"\|"warning"\|"rule"\|"error"; title?; children?; action? }` (error/rule are `role="alert"`) | `<Notice tone="info" title="Heads up">…</Notice>` |
-| `ErrorNotice` | `{ error: unknown }` — nothing when falsy; ApiError → `RULE_COPY` title (rules amber, failures red) | `<ErrorNotice error={mutation.error} />` |
+| `Notice` | `{ tone?: "info"\|"success"\|"warning"\|"rule"\|"error"; title?; children?; aside?; action? }` (error/rule announce title + children as `role="alert"`; `aside` — a reference, a link — shows under the message without being announced) | `<Notice tone="info" title="Heads up">…</Notice>` |
+| `ErrorNotice` | `{ error: unknown; onRetry? }` — nothing when falsy; ApiError → `RULE_COPY` title (rules amber, failures red) and the reference `code · request id · trace id` (in the `aside`: shown, not announced); admins also get "View trace ↗" (Jaeger) when `VITE_JAEGER_URL` is set | `<ErrorNotice error={mutation.error} />` |
 | `RULE_COPY` | `Record<code, { title; rule }>` | |
 | `describeError` | `(error: unknown) => { title; message; rule }` | |
 | `EmptyState` | `{ icon?: IconName = "inbox"; title; description?; action?; compact? }` | `<EmptyState icon="briefcase" title="No jobs yet" action={<ButtonLink …/>} />` |

@@ -16,11 +16,29 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0,<2.2",
     "asyncpg>=0.30,<0.40",
     "alembic>=1.14,<2",
-    "temporalio>=1.34,<2",
+    # The [opentelemetry] extra brings temporalio.contrib.opentelemetry's TracingInterceptor,
+    # which carries one trace from the API's StartWorkflow call into the worker's activities.
+    "temporalio[opentelemetry]>=1.34,<2",
     "redis>=5.2,<9",
     # Authentication: Argon2id password hashing, and JWT access tokens.
     "pwdlib[argon2]>=0.3,<0.4",
     "pyjwt>=2.10,<3",
+    # Observability (docs/OBSERVABILITY.md). Tracing: the OpenTelemetry API and SDK, and the
+    # OTLP/HTTP exporter that sends spans to Jaeger. The core family (1.x) and the
+    # instrumentation family (0.x beta) are released together and must move together, so
+    # both are held to one minor; 0.67b1 is a pre-release, which is why the lock pins it
+    # with == and a plain `pip install` of a range would not pick it.
+    "opentelemetry-api>=1.46,<1.47",
+    "opentelemetry-sdk>=1.46,<1.47",
+    "opentelemetry-exporter-otlp-proto-http>=1.46,<1.47",
+    # Spans without touching our code: one SERVER span per request (FastAPI), one per SQL
+    # statement (SQLAlchemy), one per Redis command.
+    "opentelemetry-instrumentation>=0.67b1,<0.68",
+    "opentelemetry-instrumentation-fastapi>=0.67b1,<0.68",
+    "opentelemetry-instrumentation-sqlalchemy>=0.67b1,<0.68",
+    "opentelemetry-instrumentation-redis>=0.67b1,<0.68",
+    # Metrics: the Prometheus client, which serves /metrics on a port of its own.
+    "prometheus-client>=0.26,<0.27",
 ]
 
 [project.optional-dependencies]
@@ -29,6 +47,10 @@ dev = [
     "pytest-asyncio>=0.24",
     "httpx>=0.28",
     "ruff>=0.8",
+    # tests/test_observability_config.py reads the Prometheus and Grafana YAML. Already
+    # pulled in by fastapi[standard] -> uvicorn[standard], but tests should not rely on
+    # another package's extras staying the same.
+    "pyyaml>=6,<7",
 ]
 
 [build-system]

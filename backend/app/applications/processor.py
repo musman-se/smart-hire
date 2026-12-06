@@ -12,6 +12,7 @@ from temporalio.service import RPCError
 
 from app.applications.workflow import ProcessApplicationInput, ProcessApplicationWorkflow
 from app.core.config import settings
+from app.core.redact import redact
 from app.core.temporal import WorkflowUnavailableError, get_temporal_client
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,9 @@ class TemporalApplicationProcessor:
                 rpc_timeout=timedelta(seconds=5),
             )
         except (RPCError, RuntimeError) as exc:
-            logger.warning("process_start_failed application=%s error=%s", application_id, exc)
+            logger.warning(
+                "process_start_failed application=%s error=%s", application_id, redact(exc)
+            )
             raise WorkflowUnavailableError() from exc
 
 

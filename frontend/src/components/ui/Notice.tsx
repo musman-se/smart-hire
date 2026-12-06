@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
 
 import { ApiError } from "../../api/client";
+import { useOptionalUser } from "../../auth/context";
+import { isAdmin } from "../../auth/roles";
 import { cx } from "../../lib/cx";
+import { traceUrl } from "../../lib/opsLinks";
 import { Button } from "./Button";
 import { Icon, type IconName } from "./Icon";
 
@@ -19,24 +22,28 @@ export interface NoticeProps {
   tone?: NoticeTone;
   title?: ReactNode;
   children?: ReactNode;
+  /** Shown under the message but not announced with it: a reference to quote, a link
+   * to a tool. A screen reader reaches it by reading on, instead of hearing a 32-digit
+   * id read out in every alert. */
+  aside?: ReactNode;
   /** Buttons under the message. */
   action?: ReactNode;
   className?: string;
 }
 
-/** An inline message block. Errors and rule violations are announced (role="alert");
- * the other tones are not, so they do not interrupt. */
-export function Notice({ tone = "info", title, children, action, className }: NoticeProps) {
+/** An inline message block. Errors and rule violations are announced (role="alert") —
+ * the title and message only; the other tones are not, so they do not interrupt. */
+export function Notice({ tone = "info", title, children, aside, action, className }: NoticeProps) {
   const urgent = tone === "error" || tone === "rule";
   return (
-    <div
-      className={cx("notice", `notice-${tone}`, className)}
-      role={urgent ? "alert" : undefined}
-    >
+    <div className={cx("notice", `notice-${tone}`, className)}>
       <Icon name={TONE_ICON[tone]} size={16} />
       <div className="notice-body">
-        {title && <span className="notice-title">{title}</span>}
-        {children}
+        <div role={urgent ? "alert" : undefined}>
+          {title && <span className="notice-title">{title}</span>}
+          {children}
+        </div>
+        {aside && <p className="notice-aside">{aside}</p>}
         {action && <div className="notice-actions">{action}</div>}
       </div>
     </div>
@@ -113,8 +120,24 @@ export function describeError(error: unknown): DescribedError {
   };
 }
 
+/**
+ * The reference a person can quote when reporting a failure: "code · request id · trace
+ * id". The request id is cut to 8 characters, as it always has been — enough to find
+ * the log lines. The trace id stays whole: it is pasted into Jaeger, which needs all 32
+ * digits. Nothing for an error the API did not answer with, or one it could not trace
+ * back to a request.
+ */
+export function errorReference(error: unknown): string | null {
+  if (!(error instanceof ApiError) || (!error.requestId && !error.traceId)) return null;
+  return [error.code, error.requestId?.slice(0, 8), error.traceId].filter(Boolean).join(" · ");
+}
+
 /** Renders nothing for a falsy error, so it can sit permanently under a form. With
- * `onRetry`, a failed read offers "Try again" instead of leaving the reader stuck. */
+ * `onRetry`, a failed read offers "Try again" instead of leaving the reader stuck.
+ *
+ * Admins also get "View trace", opening the failed request in Jaeger — when the build
+ * knows where Jaeger is (VITE_JAEGER_URL). Everyone else keeps a reference to quote:
+ * the tracing tools are for the people who run SmartHire. */
 export function ErrorNotice({
   error,
   className,
@@ -124,18 +147,34 @@ export function ErrorNotice({
   className?: string;
   onRetry?: () => void;
 }) {
+  const user = useOptionalUser();
   if (!error) return null;
   const { title, message, rule } = describeError(error);
-  const reference =
-    error instanceof ApiError && error.requestId
-      ? `${error.code} · ${error.requestId.slice(0, 8)}`
-      : null;
+  const reference = errorReference(error);
+  const trace =
+    user && isAdmin(user.role) && error instanceof ApiError ? traceUrl(error.traceId) : undefined;
 
   return (
     <Notice
       tone={rule ? "rule" : "error"}
       title={title}
       className={className}
+      // The reference sits outside the announcement: what is announced is what went
+      // wrong; the ids are for quoting, and a screen reader still reaches them.
+      aside={
+        (reference || trace) && (
+          <>
+            {reference && <code className="notice-reference">({reference})</code>}
+            {reference && trace && " "}
+            {trace && (
+              <a className="notice-link" href={trace} target="_blank" rel="noopener noreferrer">
+                View trace <Icon name="external-link" size={12} />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            )}
+          </>
+        )
+      }
       action={
         onRetry && (
           <Button size="sm" leftIcon="refresh" onClick={onRetry}>
@@ -145,12 +184,6 @@ export function ErrorNotice({
       }
     >
       {message}
-      {reference && (
-        <>
-          {" "}
-          <code>({reference})</code>
-        </>
-      )}
     </Notice>
   );
 }

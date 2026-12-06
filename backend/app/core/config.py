@@ -49,6 +49,32 @@ class Settings(BaseSettings):
     environment: Literal["local", "docker", "test", "production"] = "local"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
+    # --- Observability (docs/OBSERVABILITY.md) -----------------------------------------
+    # Traces: every request, SQL statement, Redis command and Temporal step becomes a span,
+    # sent to Jaeger. Off by default, so a laptop without Jaeger and the test suite send
+    # nothing; Compose turns it on. Off, the trace id in logs and error bodies is absent.
+    otel_enabled: bool = False
+    # Where spans go: the base URL of an OTLP/HTTP receiver; "/v1/traces" is appended.
+    # OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_TRACES_SAMPLER_ARG deliberately share the
+    # standard OpenTelemetry names and meaning, but they are read here and passed
+    # explicitly, so the SDK's own environment parsing never decides anything.
+    otel_exporter_otlp_endpoint: str = "http://localhost:4318"
+    # The fraction of new traces recorded (0.0-1.0). A request that arrives carrying a
+    # sampled trace is always recorded, so a trace is never cut in half between the API
+    # and the worker. 1.0 suits development; production usually wants 0.05-0.1, and is
+    # warned (not refused) when left at 1.0.
+    otel_traces_sampler_arg: float = Field(default=1.0, ge=0.0, le=1.0)
+    # The port each long-running process serves Prometheus metrics on, inside its
+    # container (never published, never an API route). 0 turns the server off: tests,
+    # and a second process on the same host that would otherwise fail to bind.
+    metrics_port: int = Field(default=0, ge=0, le=65535)
+    # The worker's second metrics port, served by the Temporal SDK itself (workflow and
+    # activity counts and latencies). 0 = off. Must differ from METRICS_PORT.
+    temporal_metrics_port: int = Field(default=0, ge=0, le=65535)
+    # "text" reads well in a terminal; "json" is one object per line, which a log
+    # collector parses without regular expressions. Compose uses json.
+    log_format: Literal["text", "json"] = "text"
+
     # --- Database ------------------------------------------------------------------
     # The connection is described by its parts, so Docker Compose can hand the same
     # POSTGRES_* variables to the database container and to the API, overriding only
@@ -201,6 +227,15 @@ class Settings(BaseSettings):
             raise ValueError("PUBLISHING_FAULT_RATE must be 0 when ENVIRONMENT=production")
         if self.environment == "production" and self.db_echo:
             raise ValueError("DB_ECHO must be off when ENVIRONMENT=production")
+        if not self.otel_exporter_otlp_endpoint.startswith(("http://", "https://")):
+            raise ValueError("OTEL_EXPORTER_OTLP_ENDPOINT must start with http:// or https://")
+        # The base URL; configure_telemetry appends /v1/traces, and "//v1" would 404.
+        self.otel_exporter_otlp_endpoint = self.otel_exporter_otlp_endpoint.rstrip("/")
+        # Two servers cannot bind one port: the worker would fail to start its second.
+        if self.metrics_port and self.metrics_port == self.temporal_metrics_port:
+            raise ValueError(
+                f"METRICS_PORT and TEMPORAL_METRICS_PORT cannot both be {self.metrics_port}"
+            )
         return self
 
     @cached_property

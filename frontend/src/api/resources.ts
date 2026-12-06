@@ -169,12 +169,13 @@ export const skillsApi = {
     api.get<Page<Skill>>(`/skills${toQuery({ ...filters })}`),
 };
 
-export interface Readiness {
-  status: "ok" | "degraded";
-  database?: string;
-  temporal?: string;
-  redis?: string;
-}
+/**
+ * The readiness verdict plus one key per dependency the API checks ("database":
+ * "reachable", "events": "delayed", …) and, when the database is down, a `detail`.
+ * Open-ended on purpose: the API adds dependencies (the event backbone, analytics)
+ * without the console having to list them — see components/health.ts.
+ */
+export type Readiness = { status: "ok" | "degraded" } & Record<string, string>;
 
 export const healthApi = {
   /**

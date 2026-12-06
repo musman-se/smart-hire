@@ -33,6 +33,7 @@ from app.jobs.models import (
     TITLE_MAX_LENGTH,
     TITLE_MIN_LENGTH,
 )
+from tests.infra import infra_unavailable
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DB_NAME = f"{settings.test_database_name}_migrations"
@@ -69,13 +70,17 @@ def _query(sql: str) -> list[tuple]:
 
 
 @pytest.fixture
-def alembic_config() -> Iterator[Config]:
+def alembic_config(request: pytest.FixtureRequest) -> Iterator[Config]:
     """A fresh, empty database, and an Alembic config pointed at it."""
     try:
         _admin(f'DROP DATABASE IF EXISTS "{DB_NAME}" WITH (FORCE)')
         _admin(f'CREATE DATABASE "{DB_NAME}"')
     except Exception as exc:  # noqa: BLE001 - any connection failure means "no database"
-        pytest.skip(f"PostgreSQL unreachable ({type(exc).__name__}). Run: docker compose up -d db")
+        infra_unavailable(
+            request.config,
+            "postgres",
+            f"PostgreSQL unreachable ({type(exc).__name__}). Run: docker compose up -d db",
+        )
 
     config = Config(str(BACKEND_DIR / "alembic.ini"))
     config.attributes["database_url"] = _url(DB_NAME)
