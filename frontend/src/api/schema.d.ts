@@ -908,6 +908,11 @@ export interface components {
              * @description Correlates with server logs
              */
             request_id?: string | null;
+            /**
+             * Trace Id
+             * @description OpenTelemetry trace id; open it in Jaeger
+             */
+            trace_id?: string | null;
         };
         /**
          * ErrorResponse

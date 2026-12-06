@@ -1,6 +1,7 @@
 import type { Job } from "../../api/types";
 import { useJobPublication, useJobTransition } from "../../hooks/queries";
 import { useNow } from "../../hooks/useNow";
+import { workflowUrl } from "../../lib/opsLinks";
 import {
   Badge,
   Button,
@@ -20,11 +21,6 @@ import {
   type BadgeTone,
 } from "../ui";
 import { formatElapsed, publishProgress, type PublishOutcome, type StepState } from "./publishing";
-
-const TEMPORAL_UI_URL = import.meta.env.VITE_TEMPORAL_UI_URL ?? "http://localhost:8233";
-
-const temporalUrl = (workflowId: string) =>
-  `${TEMPORAL_UI_URL}/namespaces/default/workflows/${encodeURIComponent(workflowId)}`;
 
 const OUTCOME_BADGE: Record<PublishOutcome, { tone: BadgeTone; label: string }> = {
   idle: { tone: "neutral", label: "Not published" },
@@ -220,7 +216,7 @@ export function PublishingTab({ job }: { job: Job }) {
         {run && (
           <a
             className="job-detail-external text-sm"
-            href={temporalUrl(run.workflow_id)}
+            href={workflowUrl(run.workflow_id)}
             target="_blank"
             rel="noreferrer"
           >

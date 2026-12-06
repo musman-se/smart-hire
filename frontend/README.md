@@ -98,15 +98,43 @@ exist, and the key is built from `crypto.getRandomValues` instead.
 ended, or never started — shows *Restart publishing* in its publishing panel.
 
 **Temporal UI.** The publishing panel links each run to the Temporal UI at
-`VITE_TEMPORAL_UI_URL` (default `http://localhost:8233`), in the `default` namespace.
+`VITE_TEMPORAL_UI_URL` (default `http://localhost:8233`), in the `default` namespace —
+built by `workflowUrl()` in `src/lib/opsLinks.ts` (see *Tool links* below).
+
+## Tool links (`VITE_*_URL`)
+
+The console links out to the tools that run beside SmartHire: Grafana, Jaeger,
+Prometheus, Mailpit, the RabbitMQ and Kafka UIs, and Temporal. Where they live is set by
+build-time variables, listed with the Compose defaults in `frontend/.env.example`:
+
+```bash
+cp .env.example .env.local   # gitignored (*.local); edit the ports if you changed them
+npm run build                # the values are baked into dist/ now
+```
+
+Vite reads them **on the host, at build time**. The `web` image only copies the
+host-built `dist/`, so setting them on the container or as Docker build args does
+nothing — rebuild `dist` (and the image) after changing them.
+
+All are optional. An unset or blank one hides whatever links to that tool — no "View
+trace" link without `VITE_JAEGER_URL` — except Temporal, which falls back to
+`http://localhost:8233`. `src/lib/opsLinks.ts` is the only code that reads them; it
+also builds `traceUrl(traceId)` (Jaeger's page for one trace) and `workflowUrl(id)`.
 
 ## Errors are the interesting part
 
 The backend returns one envelope for every failure:
 
 ```json
-{ "error": { "code": "not_eligible", "message": "…", "request_id": "…" } }
+{ "error": { "code": "not_eligible", "message": "…", "request_id": "…", "trace_id": "…" } }
 ```
+
+`trace_id` is the request's OpenTelemetry trace (`null` when the API runs with tracing
+off). Every request has one while tracing is on, but Jaeger only stores the sampled ones:
+at the development ratio (1.0) that is all of them; in production most are not sampled,
+so **View trace** can open Jaeger's "trace not found" while the id still finds the log
+lines. The API also sends it as an `X-Trace-ID` header, which `ApiError.traceId` falls
+back to when the body is not the envelope.
 
 `src/api/client.ts` is the only file that knows that shape. Everything above it catches an
 `ApiError` and reads `.code`. `ErrorNotice` maps codes to guidance, and renders rule
@@ -115,6 +143,12 @@ genuine faults, because they are the platform working rather than breaking.
 
 Unmapped codes fall back to the server's own message, so a new backend error still
 surfaces usefully instead of vanishing.
+
+Under the message, `ErrorNotice` prints a reference to quote when reporting the failure:
+`code · request id · trace id` — the request id cut to 8 characters (enough to find the
+log lines), the trace id whole (Jaeger needs all 32 digits). Admins also get **View
+trace ↗**, opening that request's trace in Jaeger in a new tab, when the build has
+`VITE_JAEGER_URL`; recruiters and candidates keep just the reference.
 
 ## Layout
 
@@ -128,13 +162,14 @@ src/
 ├── auth/
 │   ├── session.ts        where the tokens live
 │   ├── AuthProvider.tsx  who is signed in
+│   ├── context.ts        the auth context; useOptionalUser for a peek that never throws
 │   ├── RequireAuth.tsx   the sign-in guard
 │   └── RequireRole.tsx   the role guard, and each role's home
 ├── hooks/
 │   ├── queries.ts            TanStack Query hooks, cache keys, polling rules
 │   ├── use*Extras.ts         a feature's extra queries, on the same keys
 │   └── use….ts               URL state, hotkeys, theme, the clock, unsaved-changes guard
-├── lib/               formatting, skill matching, hotkey parsing — pure, tested
+├── lib/               formatting, skill matching, hotkey parsing, tool links — pure, tested
 ├── components/
 │   ├── ui/            the design system: one import for every primitive (see its README)
 │   ├── Layout.tsx     the shell: sidebar, topbar, command palette, shortcuts

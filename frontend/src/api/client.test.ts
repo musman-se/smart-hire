@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { session } from "../auth/session";
-import { UNANSWERED_LIMIT_MS, api, mayPresentRefreshToken, refreshSession, toQuery } from "./client";
+import {
+  ApiError,
+  UNANSWERED_LIMIT_MS,
+  api,
+  mayPresentRefreshToken,
+  refreshSession,
+  toQuery,
+} from "./client";
 
 const PAIR = { access_token: "access-2", refresh_token: "refresh-2", token_type: "bearer", expires_in: 900 };
 
@@ -187,5 +194,48 @@ describe("api", () => {
       status: "degraded",
       database: "unreachable",
     });
+  });
+});
+
+describe("ApiError", () => {
+  const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
+  const OTHER = "0af7651916cd43dd8448eb211c80319c";
+
+  async function failure(response: Response): Promise<ApiError> {
+    fetchMock.mockResolvedValue(response);
+    const error = await api.get("/jobs/missing").catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(ApiError);
+    return error as ApiError;
+  }
+
+  it("carries the envelope's trace id, preferring it to the header", async () => {
+    const response = json(404, {
+      error: { code: "not_found", message: "Job not found.", request_id: "req-1", trace_id: TRACE },
+    });
+    response.headers.set("X-Trace-ID", OTHER);
+    const error = await failure(response);
+    expect(error).toMatchObject({ status: 404, code: "not_found", requestId: "req-1", traceId: TRACE });
+  });
+
+  it("falls back to the X-Trace-ID header when the body has none", async () => {
+    const response = json(500, { error: { code: "internal_error", message: "Boom", trace_id: null } });
+    response.headers.set("X-Trace-ID", TRACE);
+    expect((await failure(response)).traceId).toBe(TRACE);
+  });
+
+  it("reads the header even when the body is not JSON", async () => {
+    const error = await failure(
+      new Response("<html>Bad gateway</html>", { status: 502, headers: { "X-Trace-ID": TRACE } }),
+    );
+    expect(error).toMatchObject({ code: "unknown_error", traceId: TRACE });
+  });
+
+  it("is null when the API traced nothing", async () => {
+    const error = await failure(json(404, { error: { code: "not_found", message: "Gone", request_id: "r" } }));
+    expect(error.traceId).toBeNull();
+  });
+
+  it("defaults to null for errors made in the console", () => {
+    expect(new ApiError(503, "unavailable", "The API is not ready.").traceId).toBeNull();
   });
 });
