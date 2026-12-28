@@ -1,6 +1,6 @@
 # SmartHire — Architecture and Design Decisions
 
-**Modules 1 and 2** · Module 1: 21 September 2026, revised after its review ·
+**Modules 1 and 2, and Module 3 in progress** · Module 1: 21 September 2026, revised after its review ·
 Module 2 (application workflow + publishing pipeline): 18 October 2026 ·
 Authentication (from the Module 1 review): 2 November 2026
 
@@ -29,6 +29,7 @@ flowchart LR
         Worker["worker — app/worker.py<br/>workflows + activities"]
         Temporal[("temporal<br/>workflow engine + UI")]
         Redis[("redis<br/>idempotency keys")]
+        Jaeger[("jaeger<br/>traces + UI")]
         Migrate["migrate — alembic upgrade head<br/>runs once, then exits"]
         DB[("db — PostgreSQL 17<br/>constraints hold the rules")]
     end
@@ -38,6 +39,8 @@ flowchart LR
     S -->|SET NX / GET| Redis
     Worker -->|poll task queue| Temporal
     Worker -->|activities| DB
+    API -.->|spans| Jaeger
+    Worker -.->|spans| Jaeger
     Migrate -->|schema| DB
 ```
 
@@ -49,6 +52,7 @@ flowchart LR
 | `worker` | Runs workflow and activity code; stateless | Workflows wait, then resume when it returns |
 | `temporal` | Records every workflow step, retries, schedules | Publishing answers 503 and changes nothing; applying still succeeds, unscored |
 | `redis` | Idempotency records with an expiry | Requests run unprotected; constraints still refuse duplicates |
+| `jaeger` | Stores traces in memory and draws them | Traces are lost; nothing else changes |
 | `web` | Serves the console, proxies `/api` (re-resolving the API's address) | — |
 
 `db` starts first and must report healthy; `migrate` then brings the schema up to date
@@ -72,7 +76,8 @@ app/
 │   ├── errors.py        DomainError bases + the one error envelope
 │   ├── schemas.py       ReadModel, PatchModel, ErrorResponse
 │   ├── pagination.py    Offset Page[T] and keyset CursorPage[T]
-│   └── logging.py       request-id logging
+│   ├── logging.py       request id and trace id on every line
+│   └── telemetry.py     tracing: spans to Jaeger
 ├── auth/                models · schemas · service · router · errors · enums
 │                        security (hashing, tokens) · dependencies · cli
 ├── jobs/                models · schemas · service · router · errors · enums
@@ -234,7 +239,7 @@ rather than failing cryptically.
 ### 4.7 One error envelope
 
 **Decision.** Every failure, including FastAPI's own validation errors, returns
-`{"error": {"code", "message", "request_id"}}`.
+`{"error": {"code", "message", "request_id", "trace_id"}}`.
 
 **Why.** A client can branch on a stable `code` rather than pattern-matching prose, and
 every response carries the id needed to find the matching server logs. Reshaping
@@ -681,6 +686,55 @@ did not justify making each of those indexes about twice the size.
 to page 37. Lists say "Showing 20 jobs", not "of 340". The applications list takes
 `order=oldest`, for the dashboard's longest-waiting check.
 
+### 4.30 One trace per request, across processes
+
+**Decision.** The API and the worker are traced with OpenTelemetry, and Jaeger
+(http://localhost:16686) stores and draws the traces. One publish is one trace: the HTTP
+request, its queries, the workflow start, then the worker's activities and their queries.
+The trace id is on every log line written inside a request or an activity, and in every
+error body. `app/core/telemetry.py` holds the setup.
+
+```mermaid
+sequenceDiagram
+    participant A as api
+    participant T as temporal
+    participant W as worker
+    participant J as jaeger
+    A->>A: request arrives — new trace id
+    A->>T: start workflow, trace id in its headers
+    A-->>J: request + SQL spans
+    T->>W: task, with the same headers
+    W->>W: activity + SQL spans, same trace id
+    W-->>J: spans
+```
+
+**Why.** The request id stops at the API. When a publish was slow or failed, the worker's
+lines had nothing tying them to the request that caused them. The trace id crosses that
+gap, and the timeline shows where the time went without any arithmetic on timestamps. The
+request id stays: a client may choose it, and it exists even with tracing off.
+
+- **Off by default** (`TRACING_ENABLED`), on in Compose. Tests need no Jaeger.
+- **Never in the way.** Spans are sent in batches from a background thread. With Jaeger
+  down they are dropped, the failure is logged, and requests are unaffected.
+- **Sampling** (`TRACING_SAMPLE_RATIO`, default all) is decided once, where the trace
+  starts, and followed by the worker, so no trace is half recorded. A trace that is not
+  recorded still has an id: it is in the logs, but not in Jaeger.
+- **SQL spans hold placeholders**, not values, which are people's names and emails. A
+  failed activity's error text can still include them (§5).
+- **Health probes are not traced**, or they would add a trace every 10 seconds.
+
+**Alternative rejected.** OpenTelemetry's SQLAlchemy package, which would normally create
+the SQL spans. It supports SQLAlchemy below 2.1; on our 2.1 it logs an error and traces
+nothing. Three SQLAlchemy event listeners do the same job.
+
+**Tradeoff.** Jaeger keeps traces in memory, so a restart clears them. Workflow spans
+have no duration — a workflow may be replayed on another worker, so the SDK records its
+steps as instants (Jaeger marks these with a "negative duration" note). The activity
+spans under them carry the real timings. When an activity fails, its error is on the
+activity's span, but the SDK logs the traceback after that span has closed, without the
+trace id; find that line by the workflow id, which is on both. Spans from the API's last
+few seconds before a stop or a `--reload` can be lost.
+
 ## 5. Gaps
 
 | Gap | Status / where it belongs |
@@ -700,7 +754,9 @@ to page 37. Lists say "Showing 20 jobs", not "of 340". The applications list tak
 | ~~Retried creates duplicate or mis-report~~ | Module 2 — Idempotency-Key |
 | No events emitted on publish or apply; no analytics | Module 3 — Kafka, consumers, the transactional outbox |
 | Exact-string skill matching | Module 4 — embeddings and semantic search |
-| Logs only; no metrics or traces | Module 3 — OpenTelemetry. The request id is the seam |
+| ~~No traces~~ | Module 3, phase 1 — OpenTelemetry and Jaeger (§4.30) |
+| A trace can hold a search term (`?search=`) or a database error's text, which includes the query's values; the logs do too. The API also accepts a trace id sent by a client | Fine for a Jaeger only this machine can reach; filter both before traces go to a shared server |
+| No metrics or dashboards | Module 3, a later phase — Prometheus and Grafana |
 | ~~Offset pagination drifts under concurrent inserts~~ | Keyset pagination on jobs, applications and candidates — §4.29 |
 | ~~Unindexed search, redundant indexes~~ | Fixed after review — [DATABASE.md §4](DATABASE.md#4-indexes) |
 | ~~Count-then-insert race on application limits~~ | Fixed after review — row locks |

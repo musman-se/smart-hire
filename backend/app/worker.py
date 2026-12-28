@@ -19,6 +19,7 @@ import signal
 from datetime import timedelta
 
 from temporalio.client import Client
+from temporalio.contrib.opentelemetry import TracingInterceptor
 from temporalio.worker import Worker
 
 import app.models  # noqa: F401 — registers every model, so relationships resolve
@@ -27,6 +28,7 @@ from app.applications.workflow import ProcessApplicationWorkflow
 from app.core.config import settings
 from app.core.db import SessionLocal, engine
 from app.core.logging import configure_logging
+from app.core.telemetry import configure_tracing
 from app.publishing.activities import PublishingActivities
 from app.publishing.workflow import PublishJobWorkflow
 
@@ -64,7 +66,12 @@ async def connect(attempts: int = 10) -> Client:
     for attempt in range(1, attempts + 1):
         try:
             return await Client.connect(
-                settings.temporal_address, namespace=settings.temporal_namespace
+                settings.temporal_address,
+                namespace=settings.temporal_namespace,
+                # Picks up the trace id the API sent, so workflow and activity spans join
+                # the request's trace. On the client only: the worker built from it
+                # inherits the interceptor, and adding it there too doubles every span.
+                interceptors=[TracingInterceptor()],
             )
         except RuntimeError as exc:
             if attempt == attempts:
@@ -76,6 +83,7 @@ async def connect(attempts: int = 10) -> Client:
 
 async def main() -> None:
     configure_logging(settings.log_level)
+    configure_tracing("smarthire-worker", engine)
     client = await connect()
     worker = build_worker(client, settings.temporal_task_queue)
 

@@ -10,7 +10,7 @@ is callable from a Temporal activity or a Celery worker without dragging FastAPI
 
 Every error leaves this API in one shape:
 
-    {"error": {"code": "...", "message": "...", "request_id": "..."}}
+    {"error": {"code": "...", "message": "...", "request_id": "...", "trace_id": "..."}}
 
 including FastAPI's own validation failures, which are reshaped below. A client can then
 branch on one stable `code` instead of pattern-matching prose.
@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.logging import REQUEST_ID_HEADER, get_request_id
+from app.core.telemetry import current_trace_id
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,18 @@ class UnprocessableError(DomainError):
     code = "unprocessable"
 
 
+def error_envelope(code: str, message: str) -> dict:
+    """The one shape every error leaves in, with the two ids that find it again."""
+    return {
+        "error": {
+            "code": code,
+            "message": message,
+            "request_id": get_request_id(),
+            "trace_id": current_trace_id(),
+        }
+    }
+
+
 def _error_response(
     status_code: int, code: str, message: str, headers: dict[str, str] | None = None
 ) -> JSONResponse:
@@ -89,13 +102,7 @@ def _error_response(
     return JSONResponse(
         status_code=status_code,
         headers={**with_id, **(headers or {})},
-        content={
-            "error": {
-                "code": code,
-                "message": message,
-                "request_id": request_id,
-            }
-        },
+        content=error_envelope(code, message),
     )
 
 

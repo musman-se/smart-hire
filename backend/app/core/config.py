@@ -146,6 +146,16 @@ class Settings(BaseSettings):
     # database outage into applications that were never scored or confirmed.
     application_processing_max_attempts: int = Field(default=0, ge=0, le=20)
 
+    # --- Tracing (OpenTelemetry) -----------------------------------------------------
+    # Off by default, so tests and a bare `uvicorn` need no Jaeger. Compose turns it on.
+    tracing_enabled: bool = False
+    # Where finished spans are sent (OTLP over HTTP). Jaeger here; any OpenTelemetry
+    # backend accepts the same format.
+    tracing_otlp_endpoint: str = "http://localhost:4318"
+    # The share of traces recorded: 1.0 is all of them, 0.1 one in ten. Every trace is
+    # worth keeping on a laptop; at production traffic, storing them all is the cost.
+    tracing_sample_ratio: float = Field(default=1.0, ge=0.0, le=1.0)
+
     # --- Business rules ------------------------------------------------------------
     # How many applications a candidate may have open at once. Applications in a terminal
     # stage (hired, rejected) do not count, so a rejected candidate is not locked out.

@@ -37,6 +37,7 @@ docker compose run --rm seed  # optional: demo data
 - API: http://localhost:8000
 - Interactive docs: http://localhost:8000/docs
 - Temporal UI: http://localhost:8233
+- Jaeger (traces): http://localhost:16686
 - Postgres: `localhost:5432` · Redis: `localhost:6379`
 
 Compose starts `db`, then a one-shot `migrate` that runs `alembic upgrade head`, and
@@ -63,6 +64,7 @@ both refuse to start without it (or, for the backend, a full `DATABASE_URL`). Wi
 | Temporal | `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TASK_QUEUE` |
 | Workflows | `PUBLISHING_MAX_ATTEMPTS`, `PUBLISHING_FAULT_RATE`, `APPLICATION_PROCESSING_MAX_ATTEMPTS`, `WORKER_SHUTDOWN_GRACE_SECONDS` |
 | Redis | `REDIS_URL`, `REDIS_TIMEOUT_SECONDS`, `IDEMPOTENCY_TTL_SECONDS`, `IDEMPOTENCY_LOCK_SECONDS` |
+| Tracing | `TRACING_ENABLED`, `TRACING_OTLP_ENDPOINT`, `TRACING_SAMPLE_RATIO` |
 | Tests | `TEST_DATABASE_NAME`, `TEST_REDIS_URL` |
 
 ### Without Docker — API local, Postgres in a container
@@ -210,13 +212,16 @@ Every failure — including FastAPI's own validation errors — returns one shap
   "error": {
     "code": "duplicate_application",
     "message": "This candidate has already applied to this job.",
-    "request_id": "74dfeaec055e4a57b4ab96de62c473d1"
+    "request_id": "74dfeaec055e4a57b4ab96de62c473d1",
+    "trace_id": "8d6d3635a1d656e39c434f3c132d266c"
   }
 }
 ```
 
 `code` is stable and safe to branch on. `request_id` appears on every log line for that
-request and in the `X-Request-ID` response header.
+request and in the `X-Request-ID` response header. `trace_id` finds the same request in
+Jaeger (paste it in the search box) and the worker's log lines too; it is null with
+tracing off.
 
 | Code | HTTP | Meaning |
 |---|---|---|
@@ -278,7 +283,7 @@ app/
 ├── models.py          Model registry, read by Alembic
 ├── health.py          Liveness and readiness (Postgres, Temporal, Redis)
 ├── core/              config, db, base models, errors, schemas, pagination, logging,
-│                      temporal client, redis client, idempotency
+│                      tracing, temporal client, redis client, idempotency
 ├── auth/              users and refresh tokens · security (hashing, JWTs) ·
 │                      dependencies (who is calling) · router · cli
 ├── jobs/              models · schemas · service · router · errors · enums
@@ -303,7 +308,7 @@ docker compose up -d db     # the suite needs a real Postgres
 pytest
 ```
 
-215 tests. They run against a `smarthire_test` database, created on demand, whose tables
+The tests run against a `smarthire_test` database, created on demand, whose tables
 are dropped at the end; `test_migrations.py` replays the whole migration history against its own
 scratch database. Deliberately not SQLite: the unique constraint, array containment and native
 enums either behave differently there or do not exist, and a suite that passes on a
@@ -330,6 +335,6 @@ alembic check               # fail if models and migrations disagree
 |---|---|---|
 | 1 | Foundation + core services | **Complete** — authentication added after review |
 | 2 | Application workflow + publishing pipeline | **Complete** — see [docs/WORKFLOWS.md](../docs/WORKFLOWS.md) |
-| 3 | Event-driven system + observability | Next |
+| 3 | Event-driven system + observability | In progress — distributed tracing done |
 | 4 | Semantic layer — embeddings, vector search | Later |
 | 5 | AI assistant — LangGraph, recommendations | Later |

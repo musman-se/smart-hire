@@ -21,6 +21,7 @@ from app.core.limits import BodySizeLimitMiddleware
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.redis import close_redis
 from app.core.schemas import ErrorResponse
+from app.core.telemetry import configure_tracing
 from app.core.temporal import close_temporal_client
 from app.jobs import router as jobs
 from app.publishing import router as publishing
@@ -28,6 +29,7 @@ from app.recruiters import router as recruiters
 from app.skills import router as skills
 
 configure_logging(settings.log_level)
+configure_tracing("smarthire-api", engine)
 logger = logging.getLogger(__name__)
 
 
@@ -52,6 +54,13 @@ app = FastAPI(
         "`Authorization: Bearer <token>` — the Authorize button below does that here."
     ),
     lifespan=lifespan,
+    # FastAPI creates one span per request, named after its route. Its extra spans, for the
+    # stages inside a request, are off so the SQL sits directly under the request. Health
+    # probes are skipped: one runs every 10 seconds.
+    telemetry={
+        "operation_spans": False,
+        "exclude": lambda scope: scope["path"].startswith("/health"),
+    },
     # Documents the single error shape used by every failure response.
     responses={
         400: {"model": ErrorResponse},

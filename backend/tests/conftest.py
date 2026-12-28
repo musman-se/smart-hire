@@ -31,6 +31,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from temporalio.client import Client
 
+# Before app.main is imported, which starts tracing if the developer's .env turned it on.
+os.environ["TRACING_ENABLED"] = "false"
+
 from app.applications.processor import get_application_processor
 from app.auth import security
 from app.auth import service as auth_service

@@ -36,6 +36,9 @@ x-backend: &backend
     POSTGRES_PORT: 5432
     TEMPORAL_ADDRESS: temporal:7233
     REDIS_URL: redis://redis:6379/0
+    # On here, off by default elsewhere: this stack has a Jaeger to send traces to.
+    TRACING_ENABLED: "true"
+    TRACING_OTLP_ENDPOINT: http://jaeger:4318
 
 services:
   db:
@@ -108,6 +111,19 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Jaeger: stores traces and draws them. The api and the worker push spans to it; the UI
+  # is http://localhost:16686. Traces live in memory, so a restart clears them — fine for
+  # development; production would give it a real store. Nothing depends_on it: tracing is
+  # an aid, and the platform must run the same without it.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    container_name: smarthire-jaeger
+    restart: unless-stopped
+    ports:
+      # Loopback only: neither port has any authentication.
+      - "127.0.0.1:${JAEGER_UI_HOST_PORT:-16686}:16686"  # web UI
+      - "127.0.0.1:${JAEGER_OTLP_HOST_PORT:-4318}:4318"  # OTLP/HTTP: spans arrive here
 
   # One-shot: brings the schema up to date, then exits. Running migrations as a distinct
   # step — rather than in the API's startup hook — means a failed migration stops the
