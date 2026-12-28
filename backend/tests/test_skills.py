@@ -92,6 +92,6 @@ async def test_list_skills_by_prefix(client: AsyncClient) -> None:
 
 async def test_skill_ids_are_generated_by_the_database(session: AsyncSession) -> None:
     """GENERATED ALWAYS AS IDENTITY: a client-supplied id is refused outright."""
-    with pytest.raises(Exception, match="GENERATED ALWAYS"):
+    with pytest.raises(Exception, match="cannot insert a non-DEFAULT value|GENERATED ALWAYS"):
         await session.execute(text("INSERT INTO skills (id, name) VALUES (999, 'cobol')"))
     await session.rollback()
