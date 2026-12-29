@@ -5,7 +5,8 @@ Author: Muhammad Usman · Version 2.0 · 18 October 2026
 
 Sections 1–9 are the Module 1 requirements, as reviewed. Module 2 is
 [§10](#10-module-2--application-workflow--publishing-pipeline); where it changes a Module 1
-requirement, the Module 1 row is marked *superseded* and points there.
+requirement, the Module 1 row is marked *superseded* and points there. Module 3, in
+progress, is [§12](#12-module-3--event-driven-system--observability).
 
 ---
 
@@ -360,3 +361,29 @@ tradeoffs: [ARCHITECTURE.md §4.22–4.26](ARCHITECTURE.md#422-short-lived-jwts-
 | UC-A3, UC-A4 | `auth/service.py` | `test_refreshing_rotates_the_refresh_token`, `test_reusing_a_refresh_token_revokes_every_session`, `test_a_token_presented_again_moments_after_rotating_is_not_theft`, `test_old_devices_cannot_end_the_sessions_signed_in_after_a_theft`, `test_a_signed_out_token_is_not_treated_as_stolen`, `test_signing_out_with_a_token_someone_else_rotated_ends_every_session` |
 | NFR-A1 | `auth/security.py` | `test_the_password_is_stored_as_an_argon2id_hash`, `test_only_a_hash_of_the_refresh_token_is_stored` |
 | NFR-A2 | `core/config.py` | `test_a_missing_signing_key_fails_at_startup`, `test_a_short_signing_key_fails_at_startup`, `test_production_refuses_the_example_signing_key` |
+
+---
+
+## 12. Module 3 — Event-Driven System + Observability
+
+Delivered in small phases, one or two features at a time. Decisions:
+[ARCHITECTURE.md §4.30](ARCHITECTURE.md#430-one-trace-per-request-across-processes).
+
+### 12.1 Requirements
+
+| ID | Phase | Requirement |
+|---|---|---|
+| UC-24 | 1 | An engineer follows one request across the API, the workflow and the database in Jaeger |
+| FR-O1 | 1 | One publish is one trace: the request, its queries, the workflow, its activities and their queries |
+| FR-O2 | 1 | The trace id is on every log line written inside a request or an activity, and in every error body |
+| NFR-O1 | 1 | Tracing never affects a request: it can be switched off, and Jaeger can be down |
+| NFR-O2 | 1 | A SQL span never includes the query's values |
+
+### 12.2 Traceability
+
+| Requirement | Code | Tests |
+|---|---|---|
+| FR-O1 | `core/telemetry.py`, `core/temporal.py`, `worker.py` | `test_a_request_is_one_trace_with_its_queries_inside`, `test_a_workflow_joins_the_trace_of_the_request_that_started_it`, `test_the_api_and_the_worker_connect_with_one_interceptor` |
+| FR-O2 | `core/logging.py`, `core/errors.py` | `test_log_lines_carry_the_trace_id`, `test_an_error_names_the_trace_it_happened_in` |
+| NFR-O1 | `core/telemetry.py` | `test_with_tracing_off_nothing_is_set_up`; live: Jaeger stopped, requests unaffected |
+| NFR-O2 | `core/telemetry.py` (`trace_queries`) | `test_sql_is_recorded_without_its_values` |

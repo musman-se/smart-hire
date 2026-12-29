@@ -40,6 +40,7 @@ with `SEED_PASSWORD` from `.env`. Candidates can also create their own account a
 | API | http://localhost:8000 |
 | Interactive API docs | http://localhost:8000/docs |
 | Temporal UI — every workflow run | http://localhost:8233 |
+| Jaeger — every request as a trace | http://localhost:16686 |
 | PostgreSQL / Redis | localhost:5432 / localhost:6379 |
 | pgAdmin (optional: `docker compose up -d pgadmin`) | http://localhost:5050 |
 
@@ -60,6 +61,8 @@ flowchart LR
     api --> redis[("redis<br/>idempotency")]
     worker["worker<br/>workflows + activities"] -->|poll| temporal
     worker --> db
+    api -.->|spans| jaeger[("jaeger<br/>traces + UI")]
+    worker -.->|spans| jaeger
     migrate["migrate · alembic<br/>runs once"] -.->|must exit 0| api
 ```
 
@@ -71,6 +74,7 @@ flowchart LR
 | `worker` | Runs the `PublishJob` and `ProcessApplication` workflows (`app/worker.py`) |
 | `temporal` | Workflow engine: records every step, retries, resumes after crashes |
 | `redis` | Idempotency records, with expiry |
+| `jaeger` | Traces: one request followed through the API, the workflow and its SQL |
 | `web` | The recruiter console, proxying `/api` |
 | `seed` | On demand: `docker compose run --rm seed` — creates the recruiter, then seeds through the API |
 | `pgadmin` | On demand: `docker compose up -d pgadmin`; database password from `.env` |
@@ -91,8 +95,8 @@ scripts/     seed.py (demo data via the API), index-benchmark/
 
 | Document | Contents |
 |---|---|
-| [docs/PRD.md](docs/PRD.md) | Use cases, requirements and traceability — Module 1 and Module 2 |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Services, domain packages, 26 design decisions with tradeoffs |
+| [docs/PRD.md](docs/PRD.md) | Use cases, requirements and traceability, module by module |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Services, domain packages, 30 design decisions with tradeoffs |
 | [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | The two Temporal workflows, every failure mode, how to watch and demo them |
 | [docs/DATABASE.md](docs/DATABASE.md) | Normalisation, constraints, indexes with measurements, concurrency |
 | [docs/MIGRATIONS.md](docs/MIGRATIONS.md) | How Alembic works here, the mistakes it caught, and seeing it all in pgAdmin |
@@ -103,7 +107,7 @@ scripts/     seed.py (demo data via the API), index-benchmark/
 
 ```bash
 docker compose up -d db temporal redis
-cd backend && pytest        # 215 tests: real Postgres, real Temporal, real Redis
+cd backend && pytest        # real Postgres, real Temporal, real Redis
 ruff check .
 cd ../frontend && npm run typecheck
 ```
@@ -116,7 +120,7 @@ Tests needing Temporal or Redis skip with a clear message when those are not run
 |---|---|---|
 | 1 | Foundation + core services | **Complete** — revised after review, with authentication |
 | 2 | Application workflow + publishing pipeline (Temporal) | **Complete** |
-| 3 | Event-driven system (Kafka, outbox, analytics) + observability | Next |
+| 3 | Event-driven system (Kafka, outbox, analytics) + observability | In progress — distributed tracing done |
 | 4 | Semantic layer — embeddings, vector search | Later |
 | 5 | AI assistant — LangGraph, recommendations | Later |
 

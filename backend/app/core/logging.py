@@ -1,12 +1,17 @@
-"""Structured logging with a request id on every line.
+"""Structured logging with a request id and a trace id on every line.
 
 The point is correlation. When a recruiter reports "applying failed at 3pm", you need
 every log line for that one request — across routers, services and the database — not a
 timestamp range. Each request gets an id, which is attached to every log record it
 produces and returned in the X-Request-ID response header.
 
-This is the seed of the observability work in a later module: swapping this contextvar
-for an OpenTelemetry trace id changes this file and nothing else.
+The trace id does the same job across processes. The request id stops at the API; the
+trace id travels on through Temporal, so searching the logs for it finds the worker's
+lines too, and pasting it into Jaeger shows the same work as a timeline
+(app.core.telemetry). It is "-" outside a trace, or with tracing off.
+
+Both are kept because a client may choose the request id (X-Request-ID), and gets one
+even with tracing off.
 """
 
 import logging
@@ -16,6 +21,8 @@ import uuid
 from contextvars import ContextVar
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.core.telemetry import current_trace_id
 
 REQUEST_ID_HEADER = "X-Request-ID"
 
@@ -28,11 +35,12 @@ def get_request_id() -> str | None:
     return _request_id.get()
 
 
-class RequestIdFilter(logging.Filter):
-    """Injects request_id into every record so the formatter can print it."""
+class CorrelationFilter(logging.Filter):
+    """Injects request_id and trace_id into every record so the formatter can print them."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         record.request_id = _request_id.get() or "-"
+        record.trace_id = current_trace_id() or "-"
         return True
 
 
@@ -86,10 +94,11 @@ class RequestContextMiddleware:
 
 def configure_logging(level: str = "INFO") -> None:
     handler = logging.StreamHandler(sys.stdout)
-    handler.addFilter(RequestIdFilter())
+    handler.addFilter(CorrelationFilter())
     handler.setFormatter(
         logging.Formatter(
-            "%(asctime)s %(levelname)-8s [%(request_id)s] %(name)s: %(message)s",
+            "%(asctime)s %(levelname)-8s [%(request_id)s] [trace=%(trace_id)s] "
+            "%(name)s: %(message)s",
             datefmt="%Y-%m-%dT%H:%M:%S",
         )
     )

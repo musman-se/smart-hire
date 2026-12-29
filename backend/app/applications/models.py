@@ -32,6 +32,9 @@ if TYPE_CHECKING:
     from app.candidates.models import Candidate
     from app.jobs.models import Job
 
+# How the service recognises this constraint in an IntegrityError.
+ONE_PER_JOB_UNIQUE = "uq_applications_job_candidate"
+
 
 class Application(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "applications"
@@ -70,7 +73,7 @@ class Application(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         #
         # Its index also serves every lookup by job_id alone, because job_id is its
         # leading column — which is why there is no separate index on job_id.
-        UniqueConstraint("job_id", "candidate_id", name="uq_applications_job_candidate"),
+        UniqueConstraint("job_id", "candidate_id", name=ONE_PER_JOB_UNIQUE),
         # Run on every single application: "how many active applications does this
         # candidate hold?" — WHERE candidate_id = ? AND stage NOT IN (...). Also serves
         # listing one candidate's applications, optionally by stage.

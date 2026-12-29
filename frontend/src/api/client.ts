@@ -3,7 +3,7 @@
  *
  * The backend returns one error envelope for every failure:
  *
- *   { "error": { "code": "...", "message": "...", "request_id": "..." } }
+ *   { "error": { "code": "...", "message": "...", "request_id": "...", "trace_id": "..." } }
  *
  * so this is the only place in the app that needs to know how failures look. Everything
  * above it catches an ApiError and reads `.code` — a stable identifier — instead of

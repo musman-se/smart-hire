@@ -30,11 +30,12 @@ from app.applications.errors import (
     JobCapacityReachedError,
     NotEligibleError,
 )
-from app.applications.models import Application, ApplicationStageChange
+from app.applications.models import ONE_PER_JOB_UNIQUE, Application, ApplicationStageChange
 from app.applications.schemas import ApplicationCreate
 from app.candidates.models import Candidate
 from app.candidates.service import get_candidate
 from app.core.config import settings
+from app.core.db import violated_constraint
 from app.core.errors import DomainError
 from app.core.ids import new_id
 from app.core.pagination import CursorPagination, Window, keyset_page
@@ -233,7 +234,10 @@ async def _apply(
         # (job_id, candidate_id) between our pre-check and our commit. The unique
         # constraint caught what the pre-check could not.
         await session.rollback()
-        logger.info("duplicate_application_race job=%s candidate=%s", job.id, candidate.id)
+        # Any other constraint is a different problem, and must not be reported as this one.
+        if violated_constraint(exc) != ONE_PER_JOB_UNIQUE:
+            raise
+        logger.info("duplicate_application_race job=%s candidate=%s", job_id, candidate_id)
         raise DuplicateApplicationError("This candidate has already applied to this job.") from exc
 
     logger.info(

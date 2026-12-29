@@ -57,8 +57,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from app.core.config import settings
-from app.core.errors import ConflictError, DomainError, UnprocessableError
-from app.core.logging import get_request_id
+from app.core.errors import ConflictError, DomainError, UnprocessableError, error_envelope
 from app.core.redis import get_redis
 
 logger = logging.getLogger(__name__)
@@ -142,9 +141,7 @@ class IdempotencyStore:
                 await self._release(redis_key)
                 raise
             # A business refusal is a real answer: store it, so a retry hears it again.
-            envelope = {
-                "error": {"code": exc.code, "message": exc.message, "request_id": get_request_id()}
-            }
+            envelope = error_envelope(exc.code, exc.message)
             await self._store(redis_key, fingerprint, exc.status_code, envelope)
             raise
         except BaseException:

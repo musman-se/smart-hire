@@ -79,6 +79,10 @@ class ErrorBody(BaseModel):
     code: str = Field(description="Stable machine-readable identifier, safe to branch on")
     message: str = Field(description="Human-readable explanation")
     request_id: str | None = Field(default=None, description="Correlates with server logs")
+    trace_id: str | None = Field(
+        default=None,
+        description="Finds the request in Jaeger and in the logs; null with tracing off",
+    )
 
 
 class ErrorResponse(BaseModel):

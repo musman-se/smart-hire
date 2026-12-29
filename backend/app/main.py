@@ -5,6 +5,7 @@ FastAPI builds the ASGI application; Uvicorn is the ASGI server that runs it.
 """
 
 import logging
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
@@ -21,6 +22,7 @@ from app.core.limits import BodySizeLimitMiddleware
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.redis import close_redis
 from app.core.schemas import ErrorResponse
+from app.core.telemetry import configure_tracing
 from app.core.temporal import close_temporal_client
 from app.jobs import router as jobs
 from app.publishing import router as publishing
@@ -28,7 +30,16 @@ from app.recruiters import router as recruiters
 from app.skills import router as skills
 
 configure_logging(settings.log_level)
+configure_tracing("smarthire-api", engine)
 logger = logging.getLogger(__name__)
+
+
+async def _shut_down(name: str, close: Callable[[], Awaitable[None]]) -> None:
+    """Run one shutdown step. A failure is logged and not raised, so the next still runs."""
+    try:
+        await close()
+    except Exception:
+        logger.exception("shutdown_step_failed step=%s", name)
 
 
 @asynccontextmanager
@@ -38,9 +49,9 @@ async def lifespan(_: FastAPI):
     # new ones.
     logger.info("api_started environment=%s log_level=%s", settings.environment, settings.log_level)
     yield
-    await engine.dispose()
-    await close_temporal_client()
-    await close_redis()
+    await _shut_down("database", engine.dispose)
+    await _shut_down("temporal", close_temporal_client)
+    await _shut_down("redis", close_redis)
 
 
 app = FastAPI(
@@ -52,6 +63,13 @@ app = FastAPI(
         "`Authorization: Bearer <token>` — the Authorize button below does that here."
     ),
     lifespan=lifespan,
+    # FastAPI creates one span per request, named after its route. Its extra spans, for the
+    # stages inside a request, are off so the SQL sits directly under the request. Health
+    # probes are skipped: one runs every 10 seconds.
+    telemetry={
+        "operation_spans": False,
+        "exclude": lambda scope: scope["path"].startswith("/health"),
+    },
     # Documents the single error shape used by every failure response.
     responses={
         400: {"model": ErrorResponse},

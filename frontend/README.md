@@ -105,7 +105,7 @@ ended, or never started — shows *Restart publishing* in its publishing panel.
 The backend returns one envelope for every failure:
 
 ```json
-{ "error": { "code": "not_eligible", "message": "…", "request_id": "…" } }
+{ "error": { "code": "not_eligible", "message": "…", "request_id": "…", "trace_id": "…" } }
 ```
 
 `src/api/client.ts` is the only file that knows that shape. Everything above it catches an

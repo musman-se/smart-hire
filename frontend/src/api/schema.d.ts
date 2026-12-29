@@ -908,6 +908,11 @@ export interface components {
              * @description Correlates with server logs
              */
             request_id?: string | null;
+            /**
+             * Trace Id
+             * @description Finds the request in Jaeger and in the logs; null with tracing off
+             */
+            trace_id?: string | null;
         };
         /**
          * ErrorResponse
