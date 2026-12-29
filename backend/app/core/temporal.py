@@ -11,10 +11,14 @@ Temporal server is still booting or briefly down.
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
+from functools import wraps
 
 from fastapi import status
+from sqlalchemy.exc import DBAPIError
 from temporalio.client import Client
 from temporalio.contrib.opentelemetry import TracingInterceptor
+from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError
 
 from app.core.config import settings
@@ -28,15 +32,20 @@ _lock = asyncio.Lock()
 
 # Database errors a retry cannot fix: the same statement fails the same way every time.
 # Both workflows fail fast on them — to compensation in seconds, or to a Failed run a
-# recruiter can re-process — instead of retrying for ever. OperationalError and
-# InterfaceError stay retryable: a restart or a dropped connection is exactly what a
-# retry is for.
+# recruiter can re-process — instead of retrying for ever.
+#
+# Temporal compares these names with the exception's class name, so an error can be
+# listed only if it has a class of its own. ProgrammingError (a wrong column, bad SQL)
+# has one. Bad data has not: SQLAlchemy has a DataError class, but with asyncpg it raises
+# a plain DBAPIError, the class a dropped connection or a deadlock also arrives as.
+# Listing DBAPIError would stop those from being retried, so fail_fast_on_bad_data,
+# below, tells them apart by SQLSTATE instead.
 #
 # IntegrityError is not on this list. Publishing can meet one as a passing race — a
 # replaced run's last write landing beside the new run's — which the next attempt
 # resolves, and its attempts are bounded anyway. Processing, whose attempts are not,
 # adds it (app.applications.workflow).
-NON_RETRYABLE_DATABASE_ERRORS = ["DataError", "ProgrammingError"]
+NON_RETRYABLE_DATABASE_ERRORS = ["ProgrammingError"]
 
 # Errors that mean a bug in our own code: the same input fails the same way on every
 # attempt. A workflow that retries without limit must stop on them, or a bug would
@@ -49,6 +58,40 @@ PROGRAMMING_ERRORS = [
     "ValueError",
     "NameError",
 ]
+
+# The SQLSTATE class for bad data: a value too long or out of range, a division by zero.
+_DATA_EXCEPTION = "22"
+
+
+def fail_fast_on_bad_data[**P, R](
+    run_activity: Callable[P, Awaitable[R]],
+) -> Callable[P, Awaitable[R]]:
+    """Makes an activity fail on its first attempt when Postgres rejects the data itself.
+
+    Goes under @activity.defn. Every other error passes through unchanged, for the
+    workflow's own retry policy to judge. That is deliberate: "not an outage"
+    (app.core.db.is_database_unavailable) would be too wide a test here, because a lock
+    timeout or a statement cached before a migration is not an outage, and the next
+    attempt does succeed.
+    """
+
+    @wraps(run_activity)
+    async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return await run_activity(*args, **kwargs)
+        except DBAPIError as exc:
+            sqlstate = getattr(exc.orig, "sqlstate", None) or ""
+            if not sqlstate.startswith(_DATA_EXCEPTION):
+                raise
+            # The type stays the class name Temporal would have recorded: publishing's
+            # failure_reason uses it to keep SQL out of what a recruiter reads.
+            raise ApplicationError(
+                f"Postgres rejected the data (SQLSTATE {sqlstate}).",
+                type=type(exc).__name__,
+                non_retryable=True,
+            ) from exc
+
+    return wrapper
 
 
 class WorkflowStartUnknownError(DomainError):

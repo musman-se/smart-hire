@@ -33,6 +33,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from app.core.config import settings
+from app.core.temporal import fail_fast_on_bad_data
 from app.jobs.enums import JobStatus
 from app.jobs.models import DESCRIPTION_MAX_LENGTH, Job
 from app.publishing.content import (
@@ -100,6 +101,7 @@ class PublishingActivities:
         return job
 
     @activity.defn(name="extract_skills_and_keywords")
+    @fail_fast_on_bad_data
     async def extract_skills_and_keywords(self, job_id: str) -> SkillsAndKeywords:
         """Brief step 1: extract skills and keywords from the description."""
         _inject_fault("extract_skills_and_keywords")
@@ -130,6 +132,7 @@ class PublishingActivities:
         return SkillsAndKeywords(skills=skills, keywords=keywords)
 
     @activity.defn(name="break_down_description")
+    @fail_fast_on_bad_data
     async def break_down_description(self, job_id: str) -> DescriptionBreakdown:
         """Brief step 2: break the description into its components."""
         async with self._sessions() as session:
@@ -138,6 +141,7 @@ class PublishingActivities:
         return await asyncio.to_thread(break_down_description, description)
 
     @activity.defn(name="store_job_content")
+    @fail_fast_on_bad_data
     async def store_job_content(self, data: StoreContentInput) -> None:
         """Brief step 3: store the structured data — all of it, or none of it.
 
@@ -192,6 +196,7 @@ class PublishingActivities:
         )
 
     @activity.defn(name="mark_job_published")
+    @fail_fast_on_bad_data
     async def mark_job_published(self, job_id: str) -> bool:
         """Brief step 4: mark the job ready — only after every step above succeeded.
 
@@ -236,6 +241,9 @@ class PublishingActivities:
         failed stays PUBLISHED — taking it offline over a re-analysis would be worse —
         but the reason is recorded, so the recruiter sees the analysis is stale and can
         run it again (POST /jobs/{id}/publish).
+
+        Not @fail_fast_on_bad_data, unlike the steps above: if this one gave up, the job
+        would stay PROCESSING with nothing running.
         """
         async with self._sessions() as session:
             result = await session.execute(
