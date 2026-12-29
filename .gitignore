@@ -1,6 +1,15 @@
 # Course material (not tracked)
 course-content/
 
+# Personal planning notes (not tracked)
+/Module3-Phases.md
+/NextSteps.md
+/docs/CODE_STRUCTURE.md
+/docs/WHY-MONOLITH.md
+
+# Python cache
+__pycache__/
+
 # Dependencies
 node_modules/
 
