@@ -26,6 +26,7 @@ from app.applications.enums import ApplicationStage
 from app.applications.models import Application
 from app.applications.scoring import score_match
 from app.candidates.models import Candidate
+from app.core.temporal import fail_fast_on_bad_data
 from app.jobs.models import Job
 from app.notifications.models import Notification
 from app.publishing.models import job_extracted_skills
@@ -65,6 +66,7 @@ class ApplicationActivities:
         return application, job, candidate
 
     @activity.defn(name="score_application")
+    @fail_fast_on_bad_data
     async def score_application(self, application_id: str) -> float:
         async with self._sessions() as session:
             application, job, candidate = await self._load(session, application_id)
@@ -101,6 +103,7 @@ class ApplicationActivities:
         return result.score
 
     @activity.defn(name="send_application_received")
+    @fail_fast_on_bad_data
     async def send_application_received(self, application_id: str) -> bool:
         """Returns True if the message was sent now, False if it had been already — or
         if the candidate has withdrawn since: "your application is in" would be wrong.

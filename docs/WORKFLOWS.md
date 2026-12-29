@@ -86,7 +86,8 @@ sequenceDiagram
 | `mark_job_publish_failed` | `processing → publish_failed` + reason | Same compare-and-set |
 
 **Retries:** 1 s, 2 s, 4 s, 8 s ... capped at 20 s, up to `PUBLISHING_MAX_ATTEMPTS` (5)
-per activity. A deleted job raises a *non-retryable* error and fails at once. The
+per activity. A deleted job raises a *non-retryable* error and fails at once, and so does
+data Postgres rejects (`fail_fast_on_bad_data`, `core/temporal.py`). The
 compensation step, `mark_job_publish_failed`, is the exception: it retries **without
 limit** (backing off to a minute), because if it could give up, the job would stay
 `processing` with nothing running.
@@ -163,7 +164,7 @@ the real Temporal server, not only through the inline fakes the API tests use.
 | Temporal slow to answer a start (deadline exceeded) | The run may have started, so the job stays `processing`; `503 workflow_start_unknown`. If it did not start, *Restart publishing* starts it | `test_a_slow_start_leaves_the_job_processing` |
 | The analysis, when refreshing a published job after an edit | The job stays `published` (a re-analysis never takes a live job offline); `publish_error` records "Refreshing the analysis failed: …"; publishing it again re-runs the analysis and clears it | `test_a_failed_refresh_is_recorded_and_can_be_rerun` |
 | The database, while applications are processed | Scoring and the confirmation retry with backoff, up to once a minute, until it answers (`APPLICATION_PROCESSING_MAX_ATTEMPTS=0`, no limit); both branches finish even if one is still failing | By design; a bounded retry turned a 20 s restart into applications never scored |
-| A failure no retry can fix, while applications are processed | A constraint refusing the row (`IntegrityError`, `DataError`), or a bug in our code (`TypeError`, `KeyError`, `ValueError`…), fails the step at once instead of retrying for ever; anything else that never succeeds is stopped by a 6-hour deadline per step. The run ends, and `POST /applications/{id}/process` starts a fresh one once the cause is fixed | `PROGRAMMING_ERRORS`, `PROCESSING_STEP_DEADLINE` in the code |
+| A failure no retry can fix, while applications are processed | A constraint refusing the row (`IntegrityError`), data Postgres rejects (SQLSTATE class 22), wrong SQL (`ProgrammingError`), or a bug in our code (`TypeError`, `KeyError`, `ValueError`…), fails the step at once instead of retrying for ever; anything else that never succeeds is stopped by a 6-hour deadline per step. The run ends, and `POST /applications/{id}/process` starts a fresh one once the cause is fixed | `test_processing_stops_on_the_first_bad_data_error`; `PROGRAMMING_ERRORS`, `PROCESSING_STEP_DEADLINE` in the code |
 | Temporal down when a live job's text is edited | The edit is saved and the job stays `published`; `publish_error` says the analysis was not refreshed (the edit's own response already shows it) | `test_a_refresh_that_cannot_start_is_recorded` |
 | Temporal down when *Re-run analysis* is pressed | `503 workflow_unavailable`, and truly nothing changed: no `publish_error` is written over a current analysis | `test_re_running_the_analysis_with_temporal_down_changes_nothing` |
 | A replaced publishing run with an activity already executing | Terminating a run does not stop an activity already running on a worker; its last write may still land (e.g. the old run's failure reason). The window is one activity; publishing again repairs it. Guarding every write with the run id is the full fix, not yet done | Known, documented |
