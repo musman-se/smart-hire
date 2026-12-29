@@ -38,7 +38,7 @@ from app.auth.enums import Role, with_article
 from app.auth.errors import DuplicateEmailError
 from app.auth.models import User
 from app.auth.schemas import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
-from app.core.db import SessionLocal, engine
+from app.core.db import SessionLocal, engine, is_database_unavailable
 from app.recruiters.schemas import normalise_full_name
 
 _EMAIL = TypeAdapter(EmailStr)
@@ -127,6 +127,10 @@ def main(argv: Sequence[str] | None = None) -> None:
                 exist_ok=args.exist_ok,
                 role=_COMMANDS[args.command],
             )
+        except Exception as exc:
+            if not is_database_unavailable(exc):
+                raise
+            raise SystemExit("The database is not answering. Is it running?") from exc
         finally:
             await engine.dispose()
 

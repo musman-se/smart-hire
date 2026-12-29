@@ -68,6 +68,7 @@ export const RULE_COPY: Record<string, { title: string; rule: boolean; message?:
   invitation_not_allowed: { title: "No invitation needed", rule: true },
   cannot_deactivate_self: { title: "You cannot deactivate your own account", rule: true },
   workflow_unavailable: { title: "The workflow engine is unavailable", rule: false },
+  database_unavailable: { title: "SmartHire is briefly unavailable", rule: false },
   // The server's own message names the header; a person needs to know it is safe to
   // press the button again (useIdempotencyKey resends the same key).
   // The run may have started (the job stays "processing"): the advice is to look,

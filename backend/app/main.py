@@ -5,6 +5,7 @@ FastAPI builds the ASGI application; Uvicorn is the ASGI server that runs it.
 """
 
 import logging
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
@@ -33,6 +34,14 @@ configure_tracing("smarthire-api", engine)
 logger = logging.getLogger(__name__)
 
 
+async def _shut_down(name: str, close: Callable[[], Awaitable[None]]) -> None:
+    """Run one shutdown step. A failure is logged and not raised, so the next still runs."""
+    try:
+        await close()
+    except Exception:
+        logger.exception("shutdown_step_failed step=%s", name)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # Startup happens before yield, shutdown after. Disposing the engine closes every
@@ -40,9 +49,9 @@ async def lifespan(_: FastAPI):
     # new ones.
     logger.info("api_started environment=%s log_level=%s", settings.environment, settings.log_level)
     yield
-    await engine.dispose()
-    await close_temporal_client()
-    await close_redis()
+    await _shut_down("database", engine.dispose)
+    await _shut_down("temporal", close_temporal_client)
+    await _shut_down("redis", close_redis)
 
 
 app = FastAPI(

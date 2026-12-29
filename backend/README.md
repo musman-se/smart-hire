@@ -243,6 +243,8 @@ tracing off.
 | `idempotency_in_progress` | 409 | Same Idempotency-Key, first request still running |
 | `idempotency_key_reused` | 422 | Same Idempotency-Key, different body |
 | `workflow_unavailable` | 503 | Temporal unreachable; nothing was changed |
+| `workflow_start_unknown` | 503 | Temporal answered too slowly, so publishing may have started; check the job |
+| `database_unavailable` | 503 | Postgres down, restarting or overloaded; try again shortly |
 | `internal_error` | 500 | Unexpected; details are logged, not returned |
 
 ## Business rules

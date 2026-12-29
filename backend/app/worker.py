@@ -84,6 +84,19 @@ async def connect(attempts: int = 10) -> Client:
 async def main() -> None:
     configure_logging(settings.log_level)
     configure_tracing("smarthire-worker", engine)
+    try:
+        await run()
+    except Exception:
+        # Logged so the crash is found with the other log lines, then raised again: the
+        # process must exit with an error for Docker to restart it.
+        logger.exception("worker_crashed")
+        raise
+    finally:
+        await engine.dispose()
+
+
+async def run() -> None:
+    """Connect, then work until told to stop."""
     client = await connect()
     worker = build_worker(client, settings.temporal_task_queue)
 
@@ -106,7 +119,6 @@ async def main() -> None:
     async with worker:
         await stop.wait()
     logger.info("worker_stopped")
-    await engine.dispose()
 
 
 if __name__ == "__main__":

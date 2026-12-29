@@ -735,6 +735,35 @@ activity's span, but the SDK logs the traceback after that span has closed, with
 trace id; find that line by the workflow id, which is on both. Spans from the API's last
 few seconds before a stop or a `--reload` can be lost.
 
+### 4.31 Errors are caught where something can be done about them
+
+**Decision.** A `try/except` goes where the code can do something useful: translate the
+error, undo a change, retry, carry on without an optional dependency, or clean up.
+Everywhere else the exception travels up to one of a few boundaries:
+
+| Boundary | Catches | What it does |
+|---|---|---|
+| `get_session` (`core/db.py`) | Postgres down, restarting or overloaded, in any query of any request | Logs it, answers 503 `database_unavailable` |
+| Exception handlers (`core/errors.py`) | Everything else in a request | The error envelope: the domain error's own status, or a 500 with the stack trace in the log only |
+| Temporal (`workflow.py` in each domain) | Any exception in an activity | Retries it unless it is marked non-retryable; publishing then compensates (§4.16) |
+| `worker.main` | Anything that stops the worker | Logs `worker_crashed`, closes the pool, exits with an error so Docker restarts it |
+| `lifespan` (`main.py`) | One failed shutdown step | Logs it and runs the remaining steps |
+
+Inside the services, `except` names the one failure it means. A unique violation becomes
+"already applied" only after checking which constraint broke; any other is raised again.
+
+**Why.** A block in every function would repeat the same lines and hide failures: one that
+logs and returns `None` turns an outage into a wrong answer. In an activity it would be
+worse, because Temporal retries only what it sees fail.
+
+**503 or 500.** 503 means "try again later"; 500 means "we have a bug". The difference is
+decided by Postgres's own error code (SQLSTATE), not by the exception class: with asyncpg,
+SQLAlchemy does not raise the `OperationalError` that most examples catch.
+
+**Tradeoff.** When a connection dies during a commit, nobody knows whether it was saved.
+The message therefore does not promise that nothing changed. Unique constraints and
+idempotency keys (§4.19) are what make trying again safe.
+
 ## 5. Gaps
 
 | Gap | Status / where it belongs |
